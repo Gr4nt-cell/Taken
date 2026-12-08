@@ -10,7 +10,7 @@ namespace Taken
     {
         public static BrawlerHud I;
 
-        const int MaxItems = 5;
+        const int MaxItems = 7;
 
         RectTransform root;
         Font font;
@@ -18,7 +18,9 @@ namespace Taken
         Text comboText, statusText, hintText, topText, weaponText, goText, bannerTitle, bannerSub, bossName, menuTitle, menuInfo;
         Text[] menuTexts;
         RectTransform[] menuRects;
-        float hpW, furyW, guardW, barH, bossW, bossH;
+        float hpW, furyW, guardW, barH, bossW, bossH, uiH;
+        Image bossShield;
+        readonly Image[] bossTicks = new Image[2];
         float comboPunch, statusTimer, flashAlpha, comboTimer, bannerTimer, bannerMax = 1f;
         int selected;
         bool menuOpen, menuClosable, menuPauses = true, goOn;
@@ -45,6 +47,7 @@ namespace Taken
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
             float h = Screen.height;
+            uiH = h;
             var safe = Screen.safeArea;
             float margin = Mathf.Max(safe.xMin, Screen.width - safe.xMax, h * 0.03f);
             float top = Mathf.Max(Screen.height - safe.yMax, 0f) + h * 0.03f;
@@ -96,6 +99,17 @@ namespace Taken
             bossName = Txt("BossName", (int)(h * 0.035f), TextAnchor.LowerCenter, Palette.Ash);
             bossName.transform.SetParent(bossBg.transform, false);
             Place(bossName.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 0f), new Vector2(0f, h * 0.004f), new Vector2(bossW, h * 0.05f));
+
+            // Phase markers on the bar (majors) and a thin shield bar underneath.
+            for (int i = 0; i < bossTicks.Length; i++)
+            {
+                bossTicks[i] = Img("BossTick" + i, Art.Square, new Color(1f, 1f, 1f, 0.85f));
+                bossTicks[i].transform.SetParent(bossBg.transform, false);
+                Place(bossTicks[i].rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(h * 0.004f, bossH * 1.5f));
+            }
+            bossShield = Img("BossShield", Art.Square, Palette.Wraith);
+            bossShield.transform.SetParent(bossBg.transform, false);
+            Place(bossShield.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, -h * 0.004f), new Vector2(bossW, h * 0.012f));
             SetBossVisible(false);
 
             // Menu overlay.
@@ -150,6 +164,10 @@ namespace Taken
         public void OpenMenu(string title, string info, List<MenuEntry> list, bool closable = false, bool pauseTime = true)
         {
             items = list;
+            // Long menus (title screen) pack tighter so seven items fit.
+            float step = list.Count <= 5 ? 0.105f : 0.07f;
+            for (int i = 0; i < MaxItems; i++)
+                menuRects[i].anchoredPosition = new Vector2(0f, -uiH * 0.02f - i * uiH * step);
             menuPauses = pauseTime;
             menuTitle.text = title;
             menuInfo.text = info ?? "";
@@ -179,6 +197,11 @@ namespace Taken
             bossBg.enabled = on;
             bossFill.enabled = on;
             bossName.enabled = on;
+            if (!on)
+            {
+                bossShield.enabled = false;
+                foreach (var t in bossTicks) t.enabled = false;
+            }
         }
 
         void RefreshMenu()
@@ -290,7 +313,21 @@ namespace Taken
             {
                 bossFill.rectTransform.sizeDelta = new Vector2(bossW * Mathf.Clamp01(boss.Hp / boss.MaxHp), bossH);
                 bossFill.color = boss.Enraged ? Palette.Blood : Palette.Brute;
-                bossName.text = boss.BossDef.Name.ToUpper();
+                string label = boss.BossDef.Name.ToUpper();
+                if (boss.PhaseCount > 1) label += "   PHASE " + (boss.Phase + 1) + "/" + boss.PhaseCount;
+                if (boss.Protected) label += "   PROTECTED";
+                else if (boss.Overclocked) label += "   OVERCLOCKED";
+                bossName.text = label;
+
+                for (int i = 0; i < bossTicks.Length; i++)
+                {
+                    bool on = boss.PhaseCount > 1 && i < boss.BossDef.PhaseAt.Length && i < boss.PhaseCount - 1;
+                    bossTicks[i].enabled = on;
+                    if (on) bossTicks[i].rectTransform.anchoredPosition = new Vector2(bossW * boss.BossDef.PhaseAt[i], 0f);
+                }
+                float sf = boss.ShieldFrac;
+                bossShield.enabled = sf >= 0f;
+                if (sf >= 0f) bossShield.rectTransform.sizeDelta = new Vector2(bossW * sf, uiH * 0.012f);
             }
 
             flashAlpha = Mathf.MoveTowards(flashAlpha, 0f, dt * 1.6f);

@@ -72,6 +72,7 @@ namespace Taken
             SideCamera.Setup(cam, temp);
 
             BrawlerHud.Create();
+            selectedLevel = SaveData.Unlocked;
             // First launch: the intro, then straight into the first fight. After that: the title screen.
             if (!SaveData.IntroSeen) PlayIntro(true);
             else ShowTitle();
@@ -94,10 +95,13 @@ namespace Taken
             modeRoot.SetParent(transform, false);
         }
 
-        public void StartLevel() { StartLevel(Levels.Street); }
+        int selectedLevel = 1;
+
+        public void StartLevel() { StartLevel(Levels.Get(selectedLevel)); }
 
         public void StartLevel(LevelDef def)
         {
+            selectedLevel = def.Index;
             Mode = GameMode.Level;
             NewRoot("Level");
             MakePlayer(new Vector3(def.StartX + 2f, 0f, 0f));
@@ -122,6 +126,8 @@ namespace Taken
         {
             Mode = GameMode.Title;
             NewRoot("Title");
+            selectedLevel = Mathf.Clamp(selectedLevel, 1, SaveData.Unlocked);
+            Sfx.SetMusic(0);
             Sfx.MusicLevel(1f);
             TitleScene.Begin(modeRoot);
             GameInput.Suppress = true;
@@ -154,12 +160,21 @@ namespace Taken
         {
             return new List<MenuEntry>
             {
-                new MenuEntry("Play", () => { if (!SaveData.IntroSeen) PlayIntro(true); else StartLevel(); }),
+                new MenuEntry(() => "Play: level " + selectedLevel + "  " + Tiers.LevelName(selectedLevel),
+                    () => { if (!SaveData.IntroSeen) PlayIntro(true); else StartLevel(); }),
+                new MenuEntry(() => "Level select: " + selectedLevel + " of " + SaveData.Unlocked + "  " + Stars(selectedLevel),
+                    () => selectedLevel = selectedLevel % SaveData.Unlocked + 1),
                 new MenuEntry("Replay intro", () => PlayIntro(false)),
                 new MenuEntry("Training yard", () => StartTraining()),
                 new MenuEntry(() => "Toned-down scenes: " + (SaveData.TonedDown ? "ON" : "OFF"), () => SaveData.TonedDown = !SaveData.TonedDown),
                 new MenuEntry(() => "Subtitles: " + (SaveData.Subtitles ? "ON" : "OFF"), () => SaveData.Subtitles = !SaveData.Subtitles),
             };
+        }
+
+        static string Stars(int level)
+        {
+            int n = SaveData.Stars(level);
+            return new string('*', n) + new string('-', 3 - n);
         }
 
         void MakePlayer(Vector3 at)
@@ -172,7 +187,7 @@ namespace Taken
 
         public void Restart()
         {
-            if (Mode == GameMode.Level) StartLevel(Level != null ? Level.Def : Levels.Street);
+            if (Mode == GameMode.Level) StartLevel(Level != null ? Level.Def : Levels.Get(selectedLevel));
             else if (Mode == GameMode.Training) StartTraining();
         }
 
@@ -222,7 +237,7 @@ namespace Taken
                 items.Add(new MenuEntry(() => "Difficulty: " + Balance.Mode, () => CycleDifficulty()));
                 items.Add(new MenuEntry("Training yard", () => StartTraining()));
             }
-            if (items.Count < 5) items.Add(new MenuEntry("Title screen", () => ShowTitle()));
+            items.Add(new MenuEntry("Title screen", () => ShowTitle()));
             return items;
         }
 
@@ -234,13 +249,14 @@ namespace Taken
 
         public void ShowResults(string title, string info)
         {
-            var def = Level != null ? Level.Def : Levels.Street;
-            var items = new List<MenuEntry>
-            {
-                new MenuEntry("Play again", () => StartLevel(def)),
-                new MenuEntry("Training yard", () => StartTraining()),
-                new MenuEntry("Title screen", () => ShowTitle())
-            };
+            var def = Level != null ? Level.Def : Levels.Get(selectedLevel);
+            var items = new List<MenuEntry>();
+            if (def.Index < Levels.Max) items.Add(new MenuEntry("Next level: " + (def.Index + 1) + "  " + Tiers.LevelName(def.Index + 1), () => StartLevel(Levels.Get(def.Index + 1))));
+            else info += "\nThe tower goes on. More floors arrive in the next update.";
+            items.Add(new MenuEntry("Play again", () => StartLevel(def)));
+            items.Add(new MenuEntry("Training yard", () => StartTraining()));
+            items.Add(new MenuEntry("Title screen", () => ShowTitle()));
+            if (def.Index < Levels.Max) selectedLevel = def.Index + 1; // the title screen's Play continues from here
 
             // A story beat the first time this tier is cleared; the results come after it.
             var beat = StoryBeats.AfterLevel(def.Index);

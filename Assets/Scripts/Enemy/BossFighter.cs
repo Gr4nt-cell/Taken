@@ -3,110 +3,48 @@ using UnityEngine;
 
 namespace Taken
 {
-    // Data for a boss: a body (an EnemyDef with its attack list) plus the story dressing.
-    // Milestone 4 turns this into the modular ScriptableObject boss system; the fields here are its first draft.
-    public class BossDef
-    {
-        public string Name, Title, Intro;
-        public EnemyDef Body;
-        public EnemyDef Minion;
-        public int MinionsPerSummon = 2;
-        public float[] SummonAt = { 0.6f, 0.3f };   // health fractions that trigger a summon
-        public float EnrageAt = 0.5f;               // health fraction that starts phase 2
-    }
-
-    public static class Bosses
-    {
-        public static readonly BossDef Doorman;
-
-        static AttackData E(string name, float startup, float active, float recovery, float damage, Stagger kind,
-            float reach, float lunge, float knock, Pose wind, Pose strike, bool heavy = false, bool unblockable = false)
-        {
-            return new AttackData
-            {
-                Name = name, Startup = startup, Active = active, Recovery = recovery, Damage = damage, Kind = kind,
-                Reach = reach, Depth = 0.9f, Y0 = 0.5f, Y1 = 2.2f, Lunge = lunge, KnockX = knock,
-                Hitstop = heavy ? 0.12f : 0.07f, Shake = heavy ? 0.3f : 0.14f, Heavy = heavy, Unblockable = unblockable,
-                Wind = wind, Strike = strike
-            };
-        }
-
-        static Bosses()
-        {
-            var backhand = Pose.Make(-6, 0, 20, 100, 150, 20, 12, -10, -20, -15, -0.06f, -0.05f);
-            var swingEnd = Pose.Make(30, 0, 25, 100, 95, 10, 10, -12, -32, -10, 0.34f, -0.08f);
-            var punch = Pose.Make(25, 0, 25, 100, 95, 15, 10, -12, -30, -10, 0.3f, -0.08f);
-            var slamEnd = Pose.Make(35, 5, 70, 5, 70, 5, 10, -12, -35, -10, 0.38f, -0.2f);
-            var charge = Pose.Make(30, 10, -35, 40, -45, 50, 40, -30, -30, -40, 0.2f, -0.2f);
-
-            var finisher = new EnemyAttack
-            {
-                Data = E("Varga Finisher", 0.1f, 0.12f, 0.55f, 18, Stagger.Knockdown, 1.8f, 0.5f, 5f, Poses.BothUp, slamEnd, true),
-                Telegraph = 0.32f, MaxRange = 2f
-            };
-            var second = new EnemyAttack
-            {
-                Data = E("Varga Cross", 0.06f, 0.1f, 0.3f, 11, Stagger.Stagger, 1.7f, 0.4f, 3f, backhand, punch),
-                Telegraph = 0.25f, MaxRange = 2f, Chain = finisher, ChainChance = 0.8f
-            };
-
-            var body = new EnemyDef
-            {
-                Name = "Dutch Varga", Kind = EnemyKind.Bruiser, Hp = 520f, Speed = 1.9f, Size = 1.3f, Radius = 0.55f,
-                Standoff = 1.6f, Gap = new Vector2(0.6f, 1.3f), Armor = 0.75f, Poise = 90f,
-                Skin = new Color(0.58f, 0.43f, 0.35f), Cloth = new Color(0.45f, 0.08f, 0.1f), Pants = new Color(0.1f, 0.1f, 0.12f), Accent = new Color(0.75f, 0.58f, 0.2f)
-            };
-            body.Attacks.Add(new EnemyAttack
-            {
-                Data = E("Varga Hook", 0.1f, 0.12f, 0.3f, 11, Stagger.Stagger, 1.8f, 0.4f, 3f, backhand, swingEnd),
-                Telegraph = 0.6f, MaxRange = 2f, Weight = 1.6f, Chain = second, ChainChance = 0.85f
-            });
-            body.Attacks.Add(new EnemyAttack
-            {
-                Data = E("Ground Slam", 0.15f, 0.1f, 0.8f, 20, Stagger.Knockdown, 0f, 0f, 5f, Poses.BothUp, slamEnd, true, true),
-                Telegraph = 1.0f, MaxRange = 3.2f, Weight = 0.9f, Unblockable = true, Special = EnemySpecial.Slam, AoeRadius = 3.2f
-            });
-            body.Attacks.Add(new EnemyAttack
-            {
-                Data = E("Bull Rush", 0.1f, 0.9f, 0.7f, 18, Stagger.Knockdown, 1.3f, 0f, 6f, charge, charge, true, true),
-                Telegraph = 0.85f, MinRange = 3.4f, MaxRange = 10f, Weight = 1.1f, Unblockable = true, Special = EnemySpecial.Charge
-            });
-            body.Attacks.Add(new EnemyAttack
-            {
-                Data = E("Call Backup", 0.1f, 0.1f, 0.4f, 0, Stagger.Flinch, 0f, 0f, 0f, Poses.BothUp, Poses.BothUp),
-                Telegraph = 0.9f, MaxRange = 99f, Weight = 0f, Special = EnemySpecial.Summon, AnyLane = true
-            });
-
-            Doorman = new BossDef
-            {
-                Name = "DUTCH VARGA", Title = "THE DOORMAN",
-                Intro = "Nobody gets up the stairs without paying the toll.",
-                Body = body, Minion = Enemies.Thug, MinionsPerSummon = 2
-            };
-        }
-    }
-
-    // A tier boss: heavy poise, a charge that crashes into walls, a ground slam, and calls for backup at health thresholds.
+    // Runs a BossDef recipe. The recipe says which mechanics a boss has; this class supplies the behaviour for each:
+    //   Slam, Charge, Summon, Barrage, Cloak are attacks (states below). Shield and Enrage are passive. Majors add
+    //   three phases and one unique mechanic (bodyguards, crossfire lanes, overclock).
     public class BossFighter : EnemyFighter
     {
         public BossDef BossDef;
-        public bool Enraged { get; private set; }
+        public int Phase { get; private set; }
+        public int PhaseCount => BossDef != null ? BossDef.Phases : 1;
+        public bool Enraged => BossDef != null && (BossDef.Major ? Phase >= BossDef.Phases - 1 : enrageFlag);
+        public bool ShieldUp { get; private set; }
+        public float ShieldFrac => ShieldUp && BossDef != null ? Mathf.Clamp01(shield / BossDef.ShieldHp) : -1f;
+        public bool Protected => BossDef != null && BossDef.Unique == BossUnique.Bodyguards && guardsAlive > 0;
+        public bool Overclocked { get; private set; }
 
-        int summonsDone;
-        bool summonDue;
+        bool enrageFlag, summonDue, hidden, ventPending;
+        int summonsDone, shieldIdx, guardsAlive;
+        float shield, guardCheck, overT, protectMsgAt;
         EnemyAttack lastPlan;
+        SpriteRenderer shieldRing;
 
         public bool Stunned => Sm.Current is StunState;
-        public override bool IsAttacking => base.IsAttacking || Sm.Current is SlamState || Sm.Current is ChargeState || Sm.Current is SummonState;
-        protected override float TelegraphScale => Enraged ? 0.75f : 1f;
-        protected override float MoveSpeed => Def.Speed * (Enraged ? 1.25f : 1f);
+        public override bool Invulnerable => hidden || Sm.Current is PhaseShiftState;
+        public override bool IsAttacking => base.IsAttacking || Sm.Current is SlamState || Sm.Current is ChargeState
+            || Sm.Current is SummonState || Sm.Current is BarrageState || Sm.Current is CrossfireState || Sm.Current is CloakState;
+        protected override float TelegraphScale => (Enraged ? 0.75f : 1f) * (Overclocked ? 0.7f : 1f);
+        protected override float MoveSpeed => Def.Speed * (Enraged ? 1.25f : 1f) * (Overclocked ? 1.45f : 1f);
 
         public static BossFighter Create(BossDef def, Vector3 at, float hpScale = 1f, float damageScale = 1f)
         {
             var b = Create<BossFighter>(def.Body, at, hpScale, damageScale);
             b.BossDef = def;
+            b.Begin();
             return b;
         }
+
+        void Begin()
+        {
+            Looks.Decorate(this, BossDef);
+            if (BossDef.Unique == BossUnique.Bodyguards) SpawnGuards(0);
+        }
+
+        // ---- per-frame rules: phases, passives, unique mechanics ----
 
         protected override void OnTick(float dt)
         {
@@ -114,49 +52,219 @@ namespace Taken
             if (!Alive || BossDef == null) return;
 
             float frac = Hp / MaxHp;
-            if (!Enraged && frac <= BossDef.EnrageAt)
+
+            // Majors change phase at health thresholds, but never in the middle of being launched or knocked down.
+            if (BossDef.Major && Phase < BossDef.Phases - 1 && frac <= BossDef.PhaseAt[Phase]
+                && !Downed && !(Sm.Current is AirState) && !(Sm.Current is HurtState) && !(Sm.Current is PhaseShiftState))
             {
-                Enraged = true;
+                Phase++;
+                Sm.Change(new PhaseShiftState());
+            }
+
+            if (!BossDef.Major && BossDef.Has(BossMech.Enrage) && !enrageFlag && frac <= BossDef.EnrageAt)
+            {
+                enrageFlag = true;
                 Puppet.Flash(Palette.Blood, 0.6f);
                 Sfx.Boom();
                 SideCamera.Shake(0.5f);
                 BrawlerHud.I?.Status("ENRAGED", Palette.Blood);
             }
-            if (summonsDone < BossDef.SummonAt.Length && frac <= BossDef.SummonAt[summonsDone])
+
+            if (BossDef.Has(BossMech.Summon) && summonsDone < BossDef.SummonAt.Length && frac <= BossDef.SummonAt[summonsDone])
             {
                 summonsDone++;
                 summonDue = true;
             }
+
+            if (BossDef.Has(BossMech.Shield) && shieldIdx < BossDef.ShieldAt.Length && frac <= BossDef.ShieldAt[shieldIdx])
+            {
+                shieldIdx++;
+                RaiseShield();
+            }
+
+            if (BossDef.Unique == BossUnique.Bodyguards)
+            {
+                guardCheck -= dt;
+                if (guardCheck <= 0f) { guardCheck = 0.3f; CountGuards(); }
+            }
+            if (BossDef.Unique == BossUnique.Overclock && Phase >= 1) TickOverclock(dt);
+
             if (Enraged) Puppet.Hold(Palette.Blood, 0.12f);
+            if (Protected) Puppet.Hold(Palette.Wraith, 0.18f);
+            if (shieldRing != null)
+            {
+                shieldRing.enabled = ShieldUp && !hidden;
+                if (ShieldUp)
+                {
+                    var c = shieldRing.color;
+                    c.a = 0.25f + 0.35f * ShieldFrac + 0.1f * Mathf.Sin(Time.time * 7f);
+                    shieldRing.color = c;
+                }
+            }
+        }
+
+        // ---- shield ----
+
+        void RaiseShield()
+        {
+            shield = BossDef.ShieldHp;
+            ShieldUp = true;
+            if (shieldRing == null)
+            {
+                shieldRing = Art.Make("Shield", Art.Ring, new Color(Palette.Wraith.r, Palette.Wraith.g, Palette.Wraith.b, 0.5f), 1f, 12, transform);
+                shieldRing.transform.localPosition = new Vector3(0f, 1.15f * Def.Size, -0.3f);
+                shieldRing.transform.localScale = Vector3.one * 2.5f * Def.Size;
+            }
+            Sfx.Ping();
+            Puppet.Flash(Palette.Wraith, 0.3f);
+            BrawlerHud.I?.Status("SHIELD UP: BREAK IT", Palette.Wraith);
+        }
+
+        void BreakShield()
+        {
+            ShieldUp = false;
+            Sfx.Boom();
+            SideCamera.Shake(0.4f);
+            TimeFx.Hitstop(0.08f);
+            Fx.I.Burst(Pos + new Vector3(0f, 1.2f * Def.Size, 0f), Palette.Wraith, 22, 6f, 0.2f);
+            Sm.Change(new StunState("SHIELD BROKEN: ATTACK!", 2.2f));
+        }
+
+        // ---- bodyguards ----
+
+        void SpawnGuards(int phase)
+        {
+            if (BossDef.Guards == null || BossDef.Guards.Length == 0) return;
+            var g = BossDef.Guards[Mathf.Min(phase, BossDef.Guards.Length - 1)];
+            for (int i = 0; i < g.Length; i++)
+            {
+                float x = (i % 2 == 0) ? Arena.XMin + 0.5f : Arena.XMax - 0.5f;
+                GameDirector.I?.SpawnEnemy(g[i], x, Random.Range(-1.2f, 1.2f));
+            }
+            guardsAlive = g.Length;
+            guardCheck = 0.4f;
+            BrawlerHud.I?.Status("PROTECTED: DEFEAT THE GUARDS", Palette.Wraith);
+        }
+
+        void CountGuards()
+        {
+            int n = 0;
+            for (int i = 0; i < All.Count; i++)
+            {
+                var f = All[i];
+                if (f != this && f.Team == 1 && f.Alive) n++;
+            }
+            if (guardsAlive > 0 && n == 0)
+            {
+                Sfx.Ping();
+                BrawlerHud.I?.Status("EXPOSED", Palette.Gold);
+            }
+            guardsAlive = n;
+        }
+
+        // ---- overclock (major 30): runs hot for a few seconds, then must vent and is helpless ----
+
+        void TickOverclock(float dt)
+        {
+            if (Sm.Current is StunState || Sm.Current is PhaseShiftState) return;
+            overT += dt;
+
+            if (!Overclocked)
+            {
+                float every = Phase >= 2 ? 8f : 12f;
+                if (overT >= every)
+                {
+                    Overclocked = true;
+                    overT = 0f;
+                    Sfx.Boom();
+                    SideCamera.Shake(0.4f);
+                    BrawlerHud.I?.Status("OVERCLOCK", Palette.Ember);
+                }
+                return;
+            }
+
+            Puppet.Hold(Palette.Ember, 0.3f);
+            if (Random.value < 0.3f) Fx.I.Burst(Pos + new Vector3(0f, 1.8f * Def.Size, 0f), Palette.Ember, 1, 2f, 0.2f, false);
+            if (overT >= 6f) ventPending = true;
+            if (ventPending && Sm.Current is ThinkState)
+            {
+                ventPending = false;
+                Overclocked = false;
+                overT = 0f;
+                Sm.Change(new StunState("OVERHEATED: ATTACK!", 2.6f));
+            }
+        }
+
+        // ---- plan selection ----
+
+        bool Usable(EnemyAttack a) => a.Weight > 0f && a.MinPhase <= Phase;
+
+        EnemyAttack Draw()
+        {
+            float total = 0f;
+            foreach (var a in Def.Attacks) if (Usable(a)) total += a.Weight;
+            float r = Random.value * total;
+            foreach (var a in Def.Attacks)
+            {
+                if (!Usable(a)) continue;
+                r -= a.Weight;
+                if (r <= 0f) return a;
+            }
+            return Def.Attacks[0];
         }
 
         // Never the same move twice in a row, and calls backup the moment it is due.
         protected override void PickPlan()
         {
-            if (summonDue && BossDef != null)
+            if (BossDef == null) { base.PickPlan(); return; }
+
+            if (summonDue)
             {
-                foreach (var a in Def.Attacks) if (a.Special == EnemySpecial.Summon) { plan = a; return; }
+                foreach (var a in Def.Attacks) if (a.Special == EnemySpecial.Summon && a.MinPhase <= Phase) { plan = a; return; }
+                summonDue = false;
             }
-            base.PickPlan();
-            for (int i = 0; i < 4 && plan == lastPlan && Def.Attacks.Count > 2; i++) base.PickPlan();
+            plan = Draw();
+            for (int i = 0; i < 4 && plan == lastPlan && Def.Attacks.Count > 2; i++) plan = Draw();
             lastPlan = plan;
         }
 
-        // While stunned from a wall crash it takes extra damage and cannot be interrupted.
+        // Soaks hits while protected or shielded; while stunned it takes extra damage and cannot be interrupted.
         public override bool ModifyIncoming(ref HitInfo h)
         {
+            if (Protected)
+            {
+                h.Damage = 0f;
+                Puppet.Flash(Palette.Wraith, 0.1f);
+                Sfx.Block();
+                if (Time.time > protectMsgAt)
+                {
+                    protectMsgAt = Time.time + 2.5f;
+                    BrawlerHud.I?.Status("PROTECTED: DEFEAT THE GUARDS", Palette.Wraith);
+                }
+                return true;
+            }
+            if (ShieldUp)
+            {
+                shield -= h.Damage * (h.Heavy ? 1.6f : 1f);
+                h.Damage = 0f;
+                Puppet.Flash(Palette.Wraith, 0.1f);
+                Sfx.Block();
+                if (shield <= 0f) BreakShield();
+                return true;
+            }
             if (Stunned)
             {
                 h.Damage *= 1.5f;
                 return true;
             }
-            if (Sm.Current is SummonState || Sm.Current is SlamState) return true; // busy casting: no flinch
+            if (Sm.Current is SummonState || Sm.Current is SlamState || Sm.Current is BarrageState || Sm.Current is CrossfireState) return true; // busy: no flinch
             return base.ModifyIncoming(ref h);
         }
 
         public override void OnDied()
         {
             base.OnDied();
+            if (shieldRing != null) Destroy(shieldRing.gameObject);
             TimeFx.SlowMo(0.2f, 1.5f);
             SideCamera.Punch(1f);
             Fx.I.Burst(Pos + new Vector3(0f, 1.2f, 0f), Palette.Gold, 30, 8f, 0.2f);
@@ -170,11 +278,107 @@ namespace Taken
                 case EnemySpecial.Slam: return new SlamState(a);
                 case EnemySpecial.Charge: return new ChargeState(a);
                 case EnemySpecial.Summon: return new SummonState(a);
+                case EnemySpecial.Barrage: return new BarrageState(a);
+                case EnemySpecial.Crossfire: return new CrossfireState(a);
+                case EnemySpecial.Cloak: return new CloakState(a);
                 default: return base.BeginAttack(a);
             }
         }
 
-        // ---- special states ----
+        // What the banner says when a major changes phase.
+        string PhaseLine()
+        {
+            switch (BossDef.Unique)
+            {
+                case BossUnique.Bodyguards: return Phase == 1 ? "He calls in more muscle." : "He stops holding back.";
+                case BossUnique.Crossfire: return Phase == 1 ? "Stay in the safe lanes." : "No more warnings.";
+                case BossUnique.Overclock: return Phase == 1 ? "The machine runs hot." : "Full output.";
+                default: return Phase == 1 ? "It changes tactics." : "It is done playing.";
+            }
+        }
+
+        // A lane strip on the floor, for attacks that fire along a depth lane.
+        static SpriteRenderer Strip(float z, float x0, float x1, Color c)
+        {
+            var sr = Art.Make("Lane", Art.Square, c, 1f, 3, null);
+            sr.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            sr.transform.position = new Vector3((x0 + x1) * 0.5f, 0.06f, z);
+            sr.transform.localScale = new Vector3(Mathf.Abs(x1 - x0), 0.8f, 1f);
+            return sr;
+        }
+
+        static readonly float[] Lanes = { -1.4f, -0.7f, 0f, 0.7f, 1.4f };
+
+        // n distinct lanes out of five, always including the lane nearest to z.
+        static List<float> PickLanes(float z, int n)
+        {
+            int near = 0;
+            for (int i = 1; i < Lanes.Length; i++) if (Mathf.Abs(Lanes[i] - z) < Mathf.Abs(Lanes[near] - z)) near = i;
+            var idx = new List<int> { near };
+            while (idx.Count < n)
+            {
+                int k = Random.Range(0, Lanes.Length);
+                if (!idx.Contains(k)) idx.Add(k);
+            }
+            var res = new List<float>();
+            foreach (var i in idx) res.Add(Lanes[i]);
+            return res;
+        }
+
+        static void Fade(List<SpriteRenderer> strips, float a)
+        {
+            foreach (var s in strips)
+            {
+                if (s == null) continue;
+                var c = s.color;
+                c.a = a;
+                s.color = c;
+            }
+        }
+
+        static void Clear(List<SpriteRenderer> strips)
+        {
+            foreach (var s in strips) if (s != null) Destroy(s.gameObject);
+            strips.Clear();
+        }
+
+        // ---- states ----
+
+        // A major's phase change: a roar, a shove, brief invulnerability, then new rules.
+        class PhaseShiftState : FState
+        {
+            BossFighter B => (BossFighter)F;
+
+            public override void Enter()
+            {
+                Sfx.Boom();
+                SideCamera.Shake(0.7f);
+                SideCamera.Punch(0.6f);
+                TimeFx.Hitstop(0.08f);
+                Fx.I.Shockwave(F.Pos, Palette.Blood, 4f);
+                B.Puppet.Flash(Palette.Blood, 0.5f);
+                BrawlerHud.I?.Banner("PHASE " + (B.Phase + 1), B.PhaseLine(), 2f);
+                B.shield = 0f;
+                B.ShieldUp = false;
+                Combat.Burst(F, 3f, new HitInfo
+                {
+                    Attacker = F, Damage = 0f, Stagger = Stagger.Stagger, Knock = new Vector3(6f, 0f, 0f),
+                    Hitstop = 0.05f, Shake = 0.2f, Unblockable = true
+                });
+            }
+
+            public override void Tick(float dt)
+            {
+                Pose.Lerp(Poses.Stance, Poses.BothUp, Poses.EaseOut(T / 0.5f), F.Cur);
+                F.Puppet.Hold(Palette.Blood, 0.4f);
+                if (T < 1.4f) return;
+
+                if (B.BossDef.Unique == BossUnique.Bodyguards) B.SpawnGuards(B.Phase);
+                if (B.BossDef.Has(BossMech.Summon))
+                    foreach (var a in B.Def.Attacks) if (a.Special == EnemySpecial.Summon && a.MinPhase == B.Phase) B.summonDue = true;
+                B.EndAttack();
+            }
+        }
 
         class SlamState : FState
         {
@@ -235,7 +439,7 @@ namespace Taken
 
                 if (Combat.Strike(F, d, hit) > 0)
                 {
-                    F.Sm.Change(new ChargeEnd(a, false));
+                    F.Sm.Change(new ChargeEnd(a));
                     return;
                 }
 
@@ -245,7 +449,7 @@ namespace Taken
                     F.Sm.Change(new StunState());
                     return;
                 }
-                if (T >= 1.1f) F.Sm.Change(new ChargeEnd(a, false));
+                if (T >= 1.1f) F.Sm.Change(new ChargeEnd(a));
             }
         }
 
@@ -253,7 +457,7 @@ namespace Taken
         class ChargeEnd : FState
         {
             readonly EnemyAttack a;
-            public ChargeEnd(EnemyAttack a, bool _) { this.a = a; }
+            public ChargeEnd(EnemyAttack a) { this.a = a; }
 
             public override void Tick(float dt)
             {
@@ -262,9 +466,14 @@ namespace Taken
             }
         }
 
-        // Dazed against the wall: a long window for free, bonus-damage hits.
+        // Dazed: a long window for free, bonus-damage hits (wall crash, shield break, overheat).
         class StunState : FState
         {
+            readonly string msg;
+            readonly float dur;
+
+            public StunState(string msg = "STUNNED: ATTACK!", float dur = -1f) { this.msg = msg; this.dur = dur; }
+
             public override void Enter()
             {
                 Sfx.Boom();
@@ -272,14 +481,14 @@ namespace Taken
                 TimeFx.Hitstop(0.1f);
                 Fx.I.Shockwave(F.Pos, Palette.Ash, 2f);
                 Fx.I.Burst(F.Pos + new Vector3(F.Dir * 0.6f, 1.2f, 0f), Palette.Dust, 18, 5f, 0.2f);
-                BrawlerHud.I?.Status("STUNNED: ATTACK!", Palette.Gold);
+                BrawlerHud.I?.Status(msg, Palette.Gold);
             }
 
             public override void Tick(float dt)
             {
                 Pose.Lerp(Poses.Stance, Poses.StaggerP, Poses.EaseOut(T / 0.15f), F.Cur);
                 F.Puppet.Hold(Palette.Gold, 0.25f);
-                float stun = ((BossFighter)F).Enraged ? 1.5f : 2f;
+                float stun = dur > 0f ? dur : (((BossFighter)F).Enraged ? 1.5f : 2f);
                 if (T >= stun) ((BossFighter)F).EndAttack();
             }
         }
@@ -310,6 +519,199 @@ namespace Taken
                     }
                 }
                 if (T >= a.Data.Startup + 1.2f) b.EndAttack();
+            }
+        }
+
+        // Three floor lanes light up in front of the boss, then it fires down all of them. Two safe lanes: move.
+        class BarrageState : FState
+        {
+            const float Aim = 0.8f, Gap = 0.28f;
+            readonly EnemyAttack a;
+            readonly List<SpriteRenderer> strips = new();
+            List<float> lanes;
+            int volleys, fired;
+            BossFighter B => (BossFighter)F;
+
+            public BarrageState(EnemyAttack a) { this.a = a; }
+
+            public override void Enter()
+            {
+                var t = B.Target;
+                if (t != null) F.Face(t.Pos.x - F.Pos.x);
+                lanes = PickLanes(t != null ? t.Pos.z : 0f, 3);
+                volleys = B.Enraged ? 3 : 2;
+                float x0 = F.Pos.x + F.Dir * 0.8f, x1 = x0 + F.Dir * 16f;
+                foreach (var z in lanes) strips.Add(Strip(z, x0, x1, new Color(1f, 0.15f, 0.2f, 0.3f)));
+                Sfx.Ping();
+            }
+
+            public override void Tick(float dt)
+            {
+                Pose.Lerp(Poses.Stance, Poses.GunAim, Poses.EaseOut(T / 0.4f), F.Cur);
+                F.Puppet.Hold(Palette.Blood, 0.25f);
+                if (T < Aim) Fade(strips, 0.2f + 0.45f * (T / Aim));
+
+                while (fired < volleys && T >= Aim + fired * Gap)
+                {
+                    fired++;
+                    foreach (var z in lanes)
+                        Projectile.Fire(F, F.Pos.x + F.Dir * 0.85f, z, 1.2f, F.Dir, a.Data.Damage, 20f, a.Data.Kind, Palette.Blood);
+                    Sfx.Shot();
+                    SideCamera.Shake(0.12f);
+                    Pose.Lerp(Poses.GunAim, Poses.GunRecoil, 1f, F.Cur);
+                }
+                if (fired >= volleys) Fade(strips, 0.1f);
+                if (T >= Aim + volleys * Gap + 0.6f) B.EndAttack();
+            }
+
+            public override void Exit() { Clear(strips); }
+        }
+
+        // Major 20: bullets from both walls along lanes that were marked a moment before. Stand in a safe lane.
+        class CrossfireState : FState
+        {
+            const float Step = 1.7f, Warn = 1.1f;
+            readonly EnemyAttack a;
+            readonly List<SpriteRenderer> strips = new();
+            readonly List<float> hitLanes = new();
+            int armed, fired, rounds;
+            BossFighter B => (BossFighter)F;
+
+            public CrossfireState(EnemyAttack a) { this.a = a; }
+
+            public override void Enter()
+            {
+                rounds = B.Phase >= 2 ? 2 : 1;
+                Sfx.Ping();
+            }
+
+            void Arm()
+            {
+                Clear(strips);
+                hitLanes.Clear();
+                var t = B.Target;
+                // Always mark the lane the player is standing in, plus two others: two lanes stay safe.
+                hitLanes.AddRange(PickLanes(t != null ? t.Pos.z : 0f, 3));
+                float x0 = Arena.XMin - 0.5f, x1 = Arena.XMax + 0.5f;
+                foreach (var z in Lanes)
+                {
+                    bool hot = hitLanes.Contains(z);
+                    strips.Add(Strip(z, x0, x1, hot ? new Color(1f, 0.15f, 0.2f, 0.3f) : new Color(Palette.Gold.r, Palette.Gold.g, Palette.Gold.b, 0.1f)));
+                }
+                Sfx.Ping();
+            }
+
+            void Fire()
+            {
+                foreach (var z in hitLanes)
+                {
+                    Projectile.Fire(F, Arena.XMin - 0.6f, z, 1.1f, 1f, a.Data.Damage, 20f, a.Data.Kind, Palette.Blood);
+                    Projectile.Fire(F, Arena.XMax + 0.6f, z, 1.1f, -1f, a.Data.Damage, 20f, a.Data.Kind, Palette.Blood);
+                }
+                Sfx.Shot();
+                SideCamera.Shake(0.25f);
+                Clear(strips);
+            }
+
+            public override void Tick(float dt)
+            {
+                Pose.Lerp(Poses.Stance, Poses.BothUp, Poses.EaseOut(T / 0.4f), F.Cur);
+                F.Puppet.Hold(Palette.Blood, 0.2f);
+
+                if (armed < rounds && T >= armed * Step) { Arm(); armed++; }
+                if (armed > 0 && fired < armed)
+                {
+                    float k = Mathf.Clamp01((T - (armed - 1) * Step) / Warn);
+                    for (int i = 0; i < strips.Count; i++)
+                    {
+                        if (strips[i] == null) continue;
+                        bool hot = hitLanes.Contains(Lanes[i]);
+                        var c = strips[i].color;
+                        c.a = hot ? 0.2f + 0.5f * k * (0.6f + 0.4f * Mathf.Abs(Mathf.Sin(T * 18f))) : 0.1f;
+                        strips[i].color = c;
+                    }
+                    if (T >= (armed - 1) * Step + Warn) { Fire(); fired++; }
+                }
+                if (fired >= rounds && T >= (rounds - 1) * Step + Warn + 0.7f) B.EndAttack();
+            }
+
+            public override void Exit() { Clear(strips); }
+        }
+
+        // Vanishes (its shadow stays), reappears behind the target and strikes after a short, unblockable warning.
+        class CloakState : FState
+        {
+            const float Hide = 0.15f, Appear = 1.1f, Warn = 0.5f;
+            readonly EnemyAttack a;
+            readonly HashSet<Fighter> hit = new();
+            Renderer[] rs;
+            bool vanished, appeared;
+            BossFighter B => (BossFighter)F;
+
+            public CloakState(EnemyAttack a) { this.a = a; }
+
+            void Show(bool on)
+            {
+                if (rs == null) return;
+                foreach (var r in rs) if (r != null) r.enabled = on;
+            }
+
+            public override void Enter()
+            {
+                rs = F.Puppet.GetComponentsInChildren<Renderer>();
+                Sfx.Roll();
+                Fx.I.Burst(F.Pos + new Vector3(0f, 1f, 0f), Palette.Wraith, 14, 4f, 0.25f);
+            }
+
+            public override void Tick(float dt)
+            {
+                var d = a.Data;
+                if (!vanished && T >= Hide)
+                {
+                    vanished = true;
+                    B.hidden = true;
+                    Show(false);
+                }
+
+                if (!appeared)
+                {
+                    if (T >= Appear)
+                    {
+                        appeared = true;
+                        var t = B.Target;
+                        if (t == null) { B.EndAttack(); return; }
+                        float side = t.FacingRight ? -1f : 1f;
+                        float x = Mathf.Clamp(t.Pos.x + side * 1.5f, Arena.XMin + 0.3f, Arena.XMax - 0.3f);
+                        if (Mathf.Abs(x - t.Pos.x) < 0.9f) x = Mathf.Clamp(t.Pos.x - side * 1.5f, Arena.XMin + 0.3f, Arena.XMax - 0.3f);
+                        F.transform.position = new Vector3(x, 0f, t.Pos.z);
+                        F.Face(t.Pos.x - x);
+                        B.hidden = false;
+                        Show(true);
+                        B.Puppet.Flash(Palette.Wraith, 0.3f);
+                        Fx.I.Shockwave(F.Pos, Palette.Wraith, 1.6f);
+                        Sfx.Ping();
+                    }
+                    return;
+                }
+
+                float u = T - Appear;
+                if (u < Warn)
+                {
+                    Pose.Lerp(Poses.Stance, d.Wind, Poses.EaseOut(u / Warn), F.Cur);
+                    F.Puppet.Hold(Palette.Gold, 0.3f + 0.4f * (0.5f + 0.5f * Mathf.Sin(u * 28f)));
+                    return;
+                }
+
+                float s = u - Warn;
+                if (s >= d.Startup && s < d.Startup + d.Active) Combat.Strike(F, d, hit);
+                d.Evaluate(s, F.Cur);
+                if (s >= d.Total) B.EndAttack();
+            }
+
+            public override void Exit()
+            {
+                B.hidden = false;
+                Show(true);
             }
         }
     }

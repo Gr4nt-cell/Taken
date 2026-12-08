@@ -7,7 +7,7 @@ namespace Taken
     // On death the player continues from the last checkpoint with the current wave reset.
     public class LevelDirector : MonoBehaviour
     {
-        enum Phase { Walk, Wave, Boss, Won, Down }
+        enum Phase { Walk, Wave, Intro, Boss, Won, Down }
 
         public LevelDef Def { get; private set; }
         public int WaveIndex { get; private set; }
@@ -38,7 +38,7 @@ namespace Taken
             d.Def = def;
             d.player = p;
             d.checkpointX = def.StartX + 2f;
-            d.BuildWorld(root);
+            Themes.Build(root, def);
             d.Restart(true);
             return d;
         }
@@ -103,13 +103,14 @@ namespace Taken
 
         void Update()
         {
-            if (!TimeFx.Paused && phase != Phase.Won) Elapsed += Time.unscaledDeltaTime;
+            if (!TimeFx.Paused && phase != Phase.Won && phase != Phase.Intro) Elapsed += Time.unscaledDeltaTime;
             if (TimeFx.Paused) return;
 
             switch (phase)
             {
                 case Phase.Walk: TickWalk(); break;
                 case Phase.Wave: TickWave(); break;
+                case Phase.Intro: break;
                 case Phase.Boss: TickBoss(); break;
                 case Phase.Won: TickWon(); break;
                 case Phase.Down: TickDown(); break;
@@ -137,7 +138,7 @@ namespace Taken
             timer = 0f;
             LockArena(w.LockX);
             BrawlerHud.I?.Go(false);
-            BrawlerHud.I?.Status("WAVE " + (WaveIndex + 1) + "/" + WaveCount, Palette.Gold);
+            BrawlerHud.I?.Status(w.Stream ? "HOLD THE LINE" : "WAVE " + (WaveIndex + 1) + "/" + WaveCount, Palette.Gold);
             foreach (var s in w.Spawns) queue.Add(new Pending { At = s.Delay, Spawn = s });
         }
 
@@ -176,12 +177,28 @@ namespace Taken
             timer = 0f;
             LockArena(Def.BossLockX);
             BrawlerHud.I?.Go(false);
-            BrawlerHud.I?.Banner(Def.Boss.Name, Def.Boss.Title + "\n\"" + Def.Boss.Intro + "\"", 3.2f);
+
+            // A major boss gets a short story scene the first time it is met.
+            var beat = Def.Boss.Major ? StoryBeats.BeforeBoss(Def.Index) : null;
+            if (beat != null && !SaveData.BeatSeen(beat.Id))
+            {
+                phase = Phase.Intro;
+                StoryPlayer.Play(beat, () => { phase = Phase.Boss; SpawnBoss(); });
+                return;
+            }
+            SpawnBoss();
+        }
+
+        void SpawnBoss()
+        {
+            var b = Def.Boss;
+            string sub = b.Title + "\n\"" + b.Intro + "\"" + (b.Major ? "\nMAJOR BOSS: 3 PHASES" : "");
+            BrawlerHud.I?.Banner(b.Name, sub, 3.2f);
             Sfx.Boom();
             SideCamera.Shake(0.3f);
 
             float x = Arena.XMax - 0.3f;
-            boss = BossFighter.Create(Def.Boss, new Vector3(x, 0f, 0f), Balance.EnemyHp(Def.Index), Balance.EnemyDamage(Def.Index));
+            boss = BossFighter.Create(b, new Vector3(x, 0f, 0f), Balance.EnemyHp(Def.Index), Balance.EnemyDamage(Def.Index));
             boss.transform.SetParent(transform.parent, true);
             GameDirector.I.Boss = boss;
         }
@@ -219,6 +236,8 @@ namespace Taken
             bool combo = player.BestCombo >= Def.ComboGoal;
             int stars = (fast ? 1 : 0) + (clean ? 1 : 0) + (combo ? 1 : 0);
             int m = (int)(Elapsed / 60f), s = (int)(Elapsed % 60f);
+            SaveData.SetStars(Def.Index, stars);
+            SaveData.Unlock(Def.Index + 1);
 
             var lines = new[]
             {
@@ -251,7 +270,7 @@ namespace Taken
             Restart(false);
         }
 
-        // ---- scenery ----
+        // ---- continue after a death ----
 
         // Gets the player out of the lying pose after a continue.
         class RiseState : FState
@@ -261,53 +280,6 @@ namespace Taken
                 Pose.Lerp(Poses.Lying, Poses.Stance, Poses.Smooth(T / 0.5f), F.Cur);
                 if (T >= 0.5f) F.EnterNeutral();
             }
-        }
-
-        void BuildWorld(Transform root)
-        {
-            var world = new GameObject("StreetWorld").transform;
-            world.SetParent(root, false);
-            WorldKit.Atmosphere();
-
-            float x0 = Def.StartX - 6f;
-            float x1 = Def.BossLockX + 12f;
-            float len = x1 - x0, cx = (x0 + x1) * 0.5f;
-            var rng = new System.Random(11);
-
-            WorldKit.Box(world, "Road", new Vector3(cx, -0.1f, 0f), new Vector3(len, 0.2f, 7.5f), Palette.Dust);
-            WorldKit.Box(world, "Sidewalk", new Vector3(cx, 0.05f, 2.9f), new Vector3(len, 0.12f, 0.5f), new Color(0.2f, 0.17f, 0.25f));
-            WorldKit.Box(world, "WallL", new Vector3(x0, 3f, 0f), new Vector3(0.4f, 6f, 8f), new Color(0.1f, 0.08f, 0.14f));
-            WorldKit.Box(world, "WallR", new Vector3(x1, 3f, 0f), new Vector3(0.4f, 6f, 8f), new Color(0.1f, 0.08f, 0.14f));
-
-            // Building facades along the back, each a different height with a few lit windows.
-            float bx = x0;
-            while (bx < x1)
-            {
-                float w = 5f + (float)rng.NextDouble() * 4f;
-                float h = 5.5f + (float)rng.NextDouble() * 4f;
-                float shade = 0.08f + (float)rng.NextDouble() * 0.06f;
-                WorldKit.Box(world, "Building", new Vector3(bx + w * 0.5f, h * 0.5f, 3.9f), new Vector3(w, h, 0.5f), new Color(shade, shade * 0.85f, shade * 1.5f));
-                int cols = Mathf.Max(1, (int)(w / 1.8f));
-                for (int c = 0; c < cols; c++)
-                    for (int r = 0; r < 2; r++)
-                        if (rng.NextDouble() < 0.45)
-                            WorldKit.Box(world, "Window", new Vector3(bx + 0.9f + c * 1.8f, 2.6f + r * 1.9f, 3.6f), new Vector3(0.9f, 1.2f, 0.05f), Palette.Ember * (0.5f + (float)rng.NextDouble() * 0.4f), true);
-                bx += w + 0.2f;
-            }
-
-            // Lane marks, lamps, crates and barrels.
-            for (float x = x0 + 1f; x < x1; x += 2.4f)
-                WorldKit.Box(world, "Mark", new Vector3(x, 0.005f, -1.9f), new Vector3(1.1f, 0.01f, 0.08f), new Color(0.35f, 0.3f, 0.4f));
-            for (float x = x0 + 4f; x < x1; x += 11f) WorldKit.Lamp(world, x);
-            for (float x = x0 + 3f; x < x1; x += 7f + (float)rng.NextDouble() * 5f)
-            {
-                if (rng.NextDouble() < 0.5) WorldKit.Barrel(world, new Vector3(x, 0.5f, 3.0f + (float)rng.NextDouble() * 0.2f));
-                else WorldKit.Box(world, "Crate", new Vector3(x, 0.45f, 3.0f), new Vector3(0.9f, 0.9f, 0.9f), new Color(0.3f, 0.22f, 0.18f));
-            }
-
-            // The stairwell door the boss guards.
-            WorldKit.Box(world, "DoorFrame", new Vector3(Def.BossLockX + 6f, 1.7f, 3.55f), new Vector3(2.6f, 3.4f, 0.2f), new Color(0.05f, 0.04f, 0.07f));
-            WorldKit.Box(world, "DoorGlow", new Vector3(Def.BossLockX + 6f, 1.6f, 3.4f), new Vector3(2.0f, 3.0f, 0.05f), Palette.Wraith, true);
         }
     }
 }

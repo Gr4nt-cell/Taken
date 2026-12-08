@@ -3,9 +3,9 @@ using UnityEngine;
 
 namespace Taken
 {
-    public enum EnemyKind { Thug, Knife, Gunman, Bruiser }
+    public enum EnemyKind { Thug, Knife, Gunman, Bruiser, Sniper, Riot }
 
-    public enum EnemySpecial { None, Slam, Charge, Summon }
+    public enum EnemySpecial { None, Slam, Charge, Summon, Barrage, Crossfire, Cloak }
 
     // One move an enemy can plan: how long it warns, from what range it is used, and what it does.
     public class EnemyAttack
@@ -22,6 +22,9 @@ namespace Taken
         public bool AnyLane;                   // usable from any depth lane (summons)
         public EnemyAttack Chain;              // quick follow-up
         public float ChainChance;
+        public int MinPhase;                   // bosses: first phase (0-based) in which this move may be used
+        public float ProjSpeed = 18f;          // bullet speed for Shoot moves
+        public float LockTime = 0.3f;          // Shoot moves stop tracking the target this long before firing
     }
 
     // Data for one enemy type. Adding a type is adding a block here; the AI in EnemyFighter reads this data.
@@ -47,7 +50,7 @@ namespace Taken
 
     public static class Enemies
     {
-        public static readonly EnemyDef Thug, Knife, Gunman, Bruiser;
+        public static readonly EnemyDef Thug, Knife, Gunman, Bruiser, Sniper, Riot;
 
         static AttackData E(string name, float startup, float active, float recovery, float damage, Stagger kind,
             float reach, float lunge, float knock, Pose wind, Pose strike, bool heavy = false, bool unblockable = false)
@@ -152,6 +155,42 @@ namespace Taken
             {
                 Data = E("Bear Hug", 0.1f, 0.1f, 0.5f, 0, Stagger.Flinch, 1.4f, 0.5f, 0f, Poses.GrabHold, Poses.GrabHold),
                 Telegraph = 0.8f, MaxRange = 1.4f, Weight = 0.7f, Unblockable = true, Grab = true
+            });
+
+            // ---- Sniper (tier 2): stays at the far edge. A thin red laser locks on late, then one fast, heavy shot. ----
+            Sniper = new EnemyDef
+            {
+                Name = "Sniper", Kind = EnemyKind.Sniper, Hp = 38f, Speed = 2.4f, Standoff = 8f, Gap = new Vector2(2.2f, 3.6f),
+                Skin = new Color(0.62f, 0.47f, 0.38f), Cloth = new Color(0.1f, 0.14f, 0.13f), Pants = new Color(0.08f, 0.09f, 0.1f), Accent = new Color(0.3f, 0.45f, 0.4f),
+                Held = Weapons.Pistol, DropChance = 0f
+            };
+            Sniper.Attacks.Add(new EnemyAttack
+            {
+                Data = E("Long Shot", 0.05f, 0.05f, 0.6f, 16, Stagger.Knockdown, 0f, 0f, 3f, Poses.GunAim, Poses.GunRecoil),
+                Telegraph = 1.5f, MinRange = 4.5f, MaxRange = 16f, Weight = 1f, Shoot = true, ProjSpeed = 32f, LockTime = 0.55f
+            });
+            Sniper.Attacks.Add(new EnemyAttack
+            {
+                Data = E("Rifle Butt", 0.08f, 0.1f, 0.4f, 8, Stagger.Stagger, 1.2f, 0.3f, 2.5f, Poses.Telegraph, Punch),
+                Telegraph = 0.45f, MaxRange = 1.4f, Weight = 1f
+            });
+
+            // ---- Riot guard (tier 3): a shield that stops light hits from the front. Heavies chip it, circling beats it. ----
+            Riot = new EnemyDef
+            {
+                Name = "Riot Guard", Kind = EnemyKind.Riot, Hp = 120f, Speed = 1.7f, Size = 1.1f, Radius = 0.45f, Standoff = 1.5f,
+                Gap = new Vector2(1.0f, 2.0f),
+                Skin = new Color(0.6f, 0.46f, 0.37f), Cloth = new Color(0.12f, 0.15f, 0.2f), Pants = new Color(0.09f, 0.1f, 0.13f), Accent = new Color(0.5f, 0.52f, 0.58f)
+            };
+            Riot.Attacks.Add(new EnemyAttack
+            {
+                Data = E("Shield Bash", 0.08f, 0.12f, 0.5f, 9, Stagger.Stagger, 1.4f, 0.5f, 4.5f, Poses.Telegraph, Punch),
+                Telegraph = 0.55f, MaxRange = 1.5f, Weight = 1f
+            });
+            Riot.Attacks.Add(new EnemyAttack
+            {
+                Data = E("Baton Overhead", 0.1f, 0.12f, 0.6f, 13, Stagger.Stagger, 1.5f, 0.4f, 3f, Poses.BothUp, Pose.Make(35, 5, 70, 5, 70, 5, 10, -12, -35, -10, 0.38f, -0.18f), true),
+                Telegraph = 0.8f, MaxRange = 1.6f, Weight = 0.8f
             });
         }
     }

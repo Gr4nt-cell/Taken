@@ -144,6 +144,7 @@ namespace Taken
         // Attach points for cut-scene props: the lead hand and the chest.
         public Transform Hand => elA;
         public Transform Chest => torso;
+        public Transform Head => head;
 
         public void Face(bool right)
         {

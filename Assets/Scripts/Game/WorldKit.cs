@@ -5,14 +5,18 @@ namespace Taken
     // Small helpers for building scenery from primitives, shared by the training yard and the levels.
     public static class WorldKit
     {
-        public static void Atmosphere()
+        public static void Atmosphere() { Atmosphere(new Color(0.22f, 0.19f, 0.3f), Palette.Night, 0.018f, new Color(0.55f, 0.6f, 0.9f), 0.9f); }
+
+        public static void Atmosphere(TierDef t) { Atmosphere(t.Ambient, t.Fog, t.FogDensity, t.Moon, t.MoonIntensity); }
+
+        public static void Atmosphere(Color ambient, Color fog, float density, Color moon, float moonIntensity)
         {
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.22f, 0.19f, 0.3f);
+            RenderSettings.ambientLight = ambient;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = Palette.Night;
-            RenderSettings.fogDensity = 0.018f;
+            RenderSettings.fogColor = fog;
+            RenderSettings.fogDensity = density;
 
             // Reuse the scene's directional light if there is one, otherwise make a cold moon light.
             Light sun = null;
@@ -20,8 +24,8 @@ namespace Taken
                 if (l.type == LightType.Directional) { sun = l; break; }
             if (sun == null) sun = new GameObject("Moon").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(0.55f, 0.6f, 0.9f);
-            sun.intensity = 0.9f;
+            sun.color = moon;
+            sun.intensity = moonIntensity;
             sun.shadows = LightShadows.Soft;
             sun.transform.rotation = Quaternion.Euler(38f, -25f, 0f);
         }
@@ -35,6 +39,30 @@ namespace Taken
             g.transform.localScale = scale;
             Strip(g, color, emissive);
             return g;
+        }
+
+        public static GameObject Cyl(Transform parent, string name, Vector3 pos, Vector3 scale, Color color, bool emissive = false)
+        {
+            var g = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            g.name = name;
+            g.transform.SetParent(parent, false);
+            g.transform.position = pos;
+            g.transform.localScale = scale;
+            Strip(g, color, emissive);
+            return g;
+        }
+
+        public static void PointLight(Transform parent, Vector3 pos, Color color, float range, float intensity)
+        {
+            var lg = new GameObject("Light");
+            lg.transform.SetParent(parent, false);
+            lg.transform.position = pos;
+            var l = lg.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = color;
+            l.range = range;
+            l.intensity = intensity;
+            l.shadows = LightShadows.None;
         }
 
         public static void Barrel(Transform parent, Vector3 pos)
@@ -66,7 +94,18 @@ namespace Taken
         {
             var col = g.GetComponent<Collider>();
             if (col != null) Object.Destroy(col); // scenery is purely visual: all hits are resolved by Combat
-            g.GetComponent<Renderer>().sharedMaterial = emissive ? Mats.Emissive(color) : Mats.Make(color, 0f, 0.15f);
+            g.GetComponent<Renderer>().sharedMaterial = Shared(color, emissive);
+        }
+
+        // Scenery uses a lot of boxes: share one material per distinct colour instead of making one each.
+        static readonly System.Collections.Generic.Dictionary<int, Material> matCache = new();
+
+        static Material Shared(Color c, bool emissive)
+        {
+            int key = ((int)(c.r * 255f) << 24) ^ ((int)(c.g * 255f) << 16) ^ ((int)(c.b * 255f) << 8) ^ (emissive ? 0x55 : 0);
+            if (!matCache.TryGetValue(key, out var m) || m == null)
+                matCache[key] = m = emissive ? Mats.Emissive(c) : Mats.Make(c, 0f, 0.15f);
+            return m;
         }
     }
 }

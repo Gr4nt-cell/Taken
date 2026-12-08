@@ -76,6 +76,25 @@ namespace Taken
         }
 
 
+        // Per-tier ambient bed: a slow drone plus a pulse. Frequencies and pulse rates are whole cycles of the 4 s loop.
+        public static AudioClip TierMusic(int tier)
+        {
+            if (tier <= 0) return Drone();
+            float root = tier == 1 ? 62f : 49f;           // rooftops: higher and airier; warehouses: low and industrial
+            float pulse = tier == 1 ? 1.5f : 2f;          // thumps per second
+            float metal = tier == 1 ? 3.01f : 4.5f;       // overtone ratio
+            return Make("tier" + tier, 4f, t =>
+            {
+                float trem = 0.8f + 0.2f * Mathf.Sin(2f * Mathf.PI * 0.25f * t);
+                float a = Mathf.Sin(2f * Mathf.PI * root * t);
+                float b = Mathf.Sin(2f * Mathf.PI * root * 1.5f * t) * 0.5f;
+                float c = Mathf.Sin(2f * Mathf.PI * Mathf.Round(root * metal * 4f) / 4f * t) * 0.1f;
+                float beat = Mathf.Pow(Mathf.Abs(Mathf.Sin(Mathf.PI * pulse * t)), 12f);
+                float thump = Mathf.Sin(2f * Mathf.PI * 41f * t) * beat * 0.55f;
+                return (a + b + c) * 0.26f * trem + thump * 0.3f;
+            });
+        }
+
         // ---- cinematic sounds (milestone 3) ----
 
         // Soft piano-ish note: a few decaying partials with a slow attack so it never clicks.
@@ -221,6 +240,18 @@ namespace Taken
         const float MusicBase = 0.22f;
 
         // 0 silences the ambient drone (cut-scenes bring their own score); 1 is the normal level.
+        // Swaps the ambient bed to the one for a tier (0 street, 1 rooftops, 2 warehouses).
+        public static void SetMusic(int tier)
+        {
+            if (I == null || I.musicSrc == null) return;
+            tier = Mathf.Clamp(tier, 0, 2);
+            if (I.musicTier == tier && I.musicSrc.isPlaying) return;
+            I.musicTier = tier;
+            I.musicSrc.clip = AudioSynth.TierMusic(tier);
+            I.musicSrc.Play();
+        }
+
+        int musicTier;
         public static void MusicLevel(float k) { if (I != null && I.musicSrc != null) I.musicSrc.volume = MusicBase * Mathf.Clamp01(k); }
         int next;
         AudioClip shot, whooshL, whooshH, hitL, hitH, hitF, block, parry, roll, charge, boom, ping, hurt, thrown;

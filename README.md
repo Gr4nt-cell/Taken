@@ -4,21 +4,21 @@ A gritty 2.5D side-scrolling beat 'em up for Android, built in Unity (C#, URP, I
 Marcus Hale (placeholder name) fights up a tower to get his daughter back. Tone is grim and bruising, not gory.
 All characters and story are original.
 
-## Status: Milestone 3 of 7 (intro cinematic and story flow)
+## Status: Milestone 4 of 7 (modular bosses and the first 3 tiers)
 
-First launch plays the **90-second intro** (not skippable the first time), a title card, then smash-cuts into **Level 1: The Street**.
-After that the game opens on a **title screen**: Play, Replay intro, Training yard, Toned-down scenes, Subtitles.
-Clearing level 1 for the first time plays a short **story beat** (comic-style panels) before the results.
-Everything from M1 and M2 still works: the training yard (pause menu > Training yard), weapons, enemies and the boss.
+The game now has **30 levels in 3 tiers** (10 levels each), a **unique boss on every level**, three **major story bosses** (levels 10, 20, 30)
+and a **level-select title screen**. Progress is saved locally.
+Everything from M1 to M3 still works: the intro, the training yard (pause menu > Training yard), weapons and enemies.
 It is written without access to a Unity Editor, so it has been syntax-checked but **never compiled or run**.
 Expect to fix a few compile or tuning problems the first time you open it (see "First open").
+Run **Taken > Validate Content** in the Editor to check the generated levels and bosses as a set.
 
 | # | Milestone | State |
 |---|-----------|-------|
 | 1 | Player controller and combat feel | done (branch `claude/m1-player-combat`) |
 | 2 | Enemy AI, weapons, one finished level with a boss | done (branch `claude/m2-enemies-level`) |
-| 3 | Intro cinematic and story flow | **this branch** |
-| 4 | Modular boss system and the first 3 tiers | |
+| 3 | Intro cinematic and story flow | done (branch `claude/m3-intro-story`) |
+| 4 | Modular boss system and the first 3 tiers | **this branch** (`claude/m4-bosses-tiers`) |
 | 5 | Full 300-level tower, progression and balance | |
 | 6 | Visual polish and audio | |
 | 7 | Optimization and release build | |
@@ -88,24 +88,74 @@ Each has a coloured wind-up flash: **red** is blockable, **yellow** is unblockab
 | Knife fighter | 42 | Fast, lunging slashes and a quick chain |
 | Gunman | 50 | Keeps distance, a laser line shows the shot, backs away, pistol-whips when cornered. Drops a pistol |
 | Bruiser | 230 | Armored (takes 40% less, resists flinching until poise breaks). Overhead smash, backhand and an unblockable bear hug. Parry or break poise to stagger him |
+| Sniper | 38 | Stays far back. A long red laser tracks you, then locks for a moment before a fast shot. Dodge sideways when the line stops moving. Rifle butt up close |
+| Riot guard | 120 | Front shield soaks light hits (chip damage only). Heavy hits and unblockables break it faster. Shield bash and overhead baton. Get behind him or break the guard |
 
 At most **2 enemies attack at once** (3 from level 100, hard cap 4). The rest circle and wait.
 Enemy health and damage scale per level with a cap (2.2x and 1.8x), then by difficulty (pause menu).
 
-## Level 1: The Street
+**New enemy types arrive one at a time:** Thug on level 1, Knife 2, Gunman 3, Bruiser 5, Sniper 11, Riot guard 21.
+The level where a type first appears opens with a small tutorial wave of just that enemy.
 
-Four waves, the screen locks until each is cleared, then **GO >>** appears. A checkpoint is set after every wave
-and before the boss (health is not restored between waves), so dying retries the current wave (or the boss) rather than the whole level.
-Weapons are placed along the street (pipe, bat, knife).
+## Levels and tiers (milestone 4)
 
-**Boss: Dutch Varga, "The Doorman"** (520 HP).
-- Hook, cross and finisher combo (the finisher is a knockdown).
-- **Ground slam:** red ring on the floor shows the radius, jump out of it or dodge.
-- **Bull rush:** a bar shows his lane. If he hits the wall he is stunned and takes +50% damage, so step aside.
-- **Call backup:** at 60% and 30% health two thugs arrive.
-- **Enrage** at 50%: faster and harder-hitting.
+Levels are generated from a seed by `Level/LevelFactory.cs` (same level every time) and cached by `Levels.Get(n)`.
 
-**Stars** (shown on the results screen): one for finishing under the time target (3:30), one for taking little damage (under 90), one for a best combo of 8 or more.
+- **3 to 5 waves** per level (more waves deeper into a tier), each locking the screen until cleared, then a unique boss. Checkpoint after every wave.
+- **Set-pieces** on levels 5, 15, 25: two waves, the last one a **"HOLD THE LINE"** survival stream of enemies arriving over about 28 seconds.
+- **Difficulty 1 to 30 is a ramp:** one new enemy type or one new boss mechanic at a time, with enemy health and damage scaling per level.
+- **Pickups** come from the tier's weapon pool. Stars: finish under par time, take little damage, reach a combo goal.
+
+| Tier | Levels | Place | Look and mix |
+|---|---|---|---|
+| 1 | 1 to 10 | The Street | Wet night street, thugs and knives, then gunmen and bruisers. Industrial-lit, low rumble music |
+| 2 | 11 to 20 | The Rooftops | Skyline layers, water tanks, AC units, antennas. Wind, snipers join, higher fog and moon. Quicker, thinner music |
+| 3 | 21 to 30 | The Warehouse | Ribs, trusses, racks, crates, conveyors, hard work lights. Riot guards join. Low drone, slower pulse |
+
+Some crates in the warehouse carry a ring of seven glowing dots. It is a foreshadowing mark for the alien reveal later in the tower.
+Each tier changes fog, ambient light, moon and music (`Level/Tiers.cs`, `Level/Themes.cs`, `AudioSynth.TierMusic`).
+
+## Bosses (milestone 4)
+
+Bosses are **recipes**, not hand-built scenes (`Enemy/BossRecipe.cs`): a body archetype (human, beast, alien, mech, hybrid), a signature attack set
+(brawler, blades, heavy, gunner, claws), 1 to 3 mechanics, a material variant, and a name with an intro line.
+`Bosses.Get(level)` builds the same boss every time. The generator makes sure **no two consecutive bosses share the same archetype and mechanics**
+(`ContentCheck` verifies this). The alien archetype does not appear until tier 4, after the reveal.
+
+**Mechanics:** summons (backup arrives at health thresholds), shield phase (a glowing barrier you must wait out or break with heavy hits),
+charge (a lane bar shows the rush; a wall hit stuns him), ranged barrage (volleys down marked lanes), area slam (floor ring), cloak (vanishes and ambushes from behind), enrage.
+
+Levels 1 to 9 teach one mechanic each:
+
+| Level | New mechanic |
+|---|---|
+| 1 | Ground slam only (Dutch Varga, "The Doorman", 520 HP) |
+| 2 | Charge |
+| 3 | Summon |
+| 4 | Enrage |
+| 5 | Ranged barrage |
+| 6 | Shield phase |
+| 7 | Cloak |
+| 8 | Charge and summon |
+| 9 | Shield and barrage |
+
+**Major bosses** (cinematic intro the first time, **3 phases**, health bar ticks at the phase changes, 2.4x health, a unique mechanic introduced phase by phase):
+
+| Level | Boss | Unique mechanic |
+|---|---|---|
+| 10 | Sal Marrow, "The Landlord" | **Bodyguards:** fight his guards first, he is protected while they live; more arrive each phase |
+| 20 | Elsa Voss, "The Crossfire" | **Crossfire:** floor lanes are marked, then fire comes in from both walls. Cloaks in later phases |
+| 30 | The Foreman, "Overclock" | **Overclock:** he heats up and hits harder, then vents into a stun you can punish. Slams, charges and summons |
+
+The boss bar shows the phase (PHASE 2/3), a shield bar, and PROTECTED or OVERCLOCKED when it applies.
+
+## Progression and menus
+
+- The title screen opens on the next level you have not cleared. Items: **Play: level N**, **Level select** (left/right through the levels you have unlocked, with stars),
+  Replay intro, Training yard, Toned-down scenes, Subtitles. The pause menu also has **Title screen**.
+- Clearing a level unlocks the next and saves your stars. Results offer Next level, Play again, Training yard and Title screen.
+- Story beats play after levels 1, 10, 20 and 30 and before each major boss (`Story/StoryBeats.cs`). Saved with `taken.unlocked` and `taken.stars.N` in PlayerPrefs.
+- After level 30 the game says the tower continues; the other 270 levels arrive in milestone 5.
 
 ## Intro and story (milestone 3)
 
@@ -134,16 +184,17 @@ Which beats you have seen is saved locally (`Core/SaveData.cs`).
 
 ```
 Assets/
-  Editor/        TakenSetup (project settings, URP, scene), TakenBuild (AAB build)
+  Editor/        TakenSetup (project settings, URP, scene), TakenBuild (AAB build), TakenValidate (Taken menu: validate content, print list)
   Scripts/
     Core/        StateMachine, TimeFx (hit-stop, slow-mo, pause), Mats, Art, Fx, AudioSynth (procedural sound), CineAudio (cut-scene audio), SaveData
     Input/       GameInput (keyboard, gamepad, touch into one frame), TouchControls
-    Character/   Puppet (procedural rig), Poses
-    Story/       Cinematic (timeline-style player), IntroCinematic (intro data and set), StoryPlayer (story panels and beats)
+    Character/   Puppet (procedural rig), Poses, Decor (build silhouettes from primitives)
+    Story/       Cinematic (timeline-style player), IntroCinematic (intro data and set), StoryPlayer (story panels), StoryBeats (which beat plays when)
     Combat/      Fighter, PlayerFighter, DummyEnemy, AttackData (combo tree), Combat (hit resolution, attacker cap),
                  Weapons, WeaponPickup, Projectile
-    Enemy/       EnemyDef (data-driven enemy types and attacks), EnemyFighter (AI), BossFighter (+ BossDef, Doorman)
-    Level/       LevelDef (waves, pickups, boss, star targets), LevelDirector (flow, checkpoints, scenery, results)
+    Enemy/       EnemyDef (data-driven enemy types and attacks), EnemyFighter (AI), BossRecipe (boss data, generator, looks), BossFighter (phases, mechanics, attack states)
+    Level/       LevelDef, LevelFactory (seeded level generator), Tiers (tier data), Themes (street, rooftop, warehouse scenery),
+                 LevelDirector (flow, checkpoints, results), ContentCheck (validator)
     Game/        GameDirector (boot, title, modes, spawning), TrainingArena, TitleScene, SideCamera, Balance (difficulty), WorldKit
     UI/          BrawlerHud (bars, weapon, boss bar, banners, menus)
 ```
@@ -207,18 +258,34 @@ Combat feel (any input):
 - [ ] Clear level 1 for the first time: four story panels play (tap to advance, they also advance on their own), then the results menu. The second time they are skipped.
 - [ ] Rotate the phone during the intro and on the title screen: bars, subtitles and the title card stay centred.
 
+## M4 test checklist
+
+- [ ] Editor: **Taken > Validate Content** logs "content OK" (no red errors). **Taken > Print Level And Boss List** shows 30 lines with different boss recipes.
+- [ ] Title screen: Play shows "level 1", Level select moves through unlocked levels only, and stars show.
+- [ ] Level 1: Dutch Varga only slams (no charge, summon or enrage). Beat him: the story beat plays, then results with Next level.
+- [ ] Levels 2 to 9: each adds one boss mechanic from the table above, and each level has 3 to 5 waves plus its boss.
+- [ ] Levels 2, 3, 5: a small tutorial wave of the new enemy type appears first. Level 5 is a set-piece with "HOLD THE LINE".
+- [ ] Level 10: the Landlord intro plays once. His guards must fall before he can be hurt (PROTECTED shows). Three phases, with ticks on the boss bar.
+- [ ] Levels 11 to 20: rooftop scenery, snipers show a long laser then fire. Level 20: the Crossfire lane warnings are readable and dodgeable.
+- [ ] Levels 21 to 30: warehouse scenery, riot guards soak front hits, a heavy hit or going behind them works. Level 30: Overclock heats, vents, then stuns him.
+- [ ] A boss never repeats the previous boss's look and mechanics back to back.
+- [ ] After level 30 the results say the tower continues. Quit and relaunch: unlocked level and stars persist.
+- [ ] Pause menu: Title screen works from a level. Phone: 7-item menus still fit.
+- [ ] Frame rate near 60 with a rooftop or warehouse set, 4 enemies, projectiles and a major boss.
+
 ## Known limits (honest list)
 
-- **Milestone 3's intro was composed without ever seeing it.** Camera positions, actor poses and timings are hand-written numbers. Expect to nudge shots, poses
+- **Milestone 3's intro was composed without ever seeing it, and nothing from M4 has been seen either.** Camera positions, actor poses and timings are hand-written numbers. Expect to nudge shots, poses
   (sitting, kneeling and crawling are the riskiest) and prop placement in `IntroCinematic.cs` after you watch it once. The pre-rendered route above is the fallback.
 - The intro is live in the engine on the placeholder puppets, not a pre-rendered PBR video through Timeline and Cinemachine. Those packages arrive with the visual polish milestone.
 - No recorded voice acting or music: subtitles, a synthesized score and a synthesized stand-in cry are used.
 - The dog is a block model with a head-bob. Story panels use simple shapes, not painted comic art.
 - Only the title screen has Replay intro and the toned-down toggle. A full settings screen (graphics, audio, controls, language, accessibility) comes later.
-- Only the tier 1 story beat exists.
-
-- Level 1 shows all four enemy types at once. In the shipped tower they are introduced one at a time.
-- No snipers, elites, animals or aliens yet, and no weak-point or multi-phase boss system (milestone 4 makes bosses modular).
+- Only the beats for levels 1, 10, 20 and 30 and the three major-boss intros exist. The rest arrive in milestone 5.
+- **Milestone 4 content is generated from seeds, not hand-built:** expect to tune boss health, attack weights, wave sizes and the level scenery after playing.
+  Level and boss data are plain C#, not ScriptableObjects. There is no boss designer or level editor yet.
+- Only 30 of the 300 levels exist, and there is no level-select map screen yet (a simple left/right selector on the title screen).
+- No elites, animals or aliens as enemies yet. The alien boss body exists in the recipes but is held back until tier 4.
 - No quick-swap weapon wheel or drag-to-aim yet. The checkpoint after every wave is an M2 choice and may be tightened later.
 - The bruiser bear hug cannot be struggled out of; you dodge it or take it.
 - **Not compiled or run in Unity yet.** First-open errors are likely. Please send me the console output and I will fix them.

@@ -2,13 +2,15 @@ using UnityEngine;
 
 namespace Taken
 {
-    // Small local save: settings and story progress. A fuller save (level stars, unlocks, cloud sync) arrives with the tower in milestone 5.
+    // Small local save: settings and story progress. Level unlocks and best stars arrived in milestone 4; cloud sync and the full 300-level save come with milestone 5.
     public static class SaveData
     {
         const string KIntro = "taken.introSeen";
         const string KTone = "taken.tonedDown";
         const string KSubs = "taken.subtitles";
         const string KStory = "taken.storyBeats";
+        const string KUnlocked = "taken.unlocked";
+        const string KStars = "taken.stars.";
 
         public static bool IntroSeen
         {
@@ -27,6 +29,27 @@ namespace Taken
         {
             get => PlayerPrefs.GetInt(KSubs, 1) == 1;
             set { PlayerPrefs.SetInt(KSubs, value ? 1 : 0); PlayerPrefs.Save(); }
+        }
+
+        // Highest level the player may start (1-based). Clearing a level unlocks the next.
+        public static int Unlocked => Mathf.Clamp(PlayerPrefs.GetInt(KUnlocked, 1), 1, Levels.Max);
+
+        public static void Unlock(int level)
+        {
+            level = Mathf.Clamp(level, 1, Levels.Max);
+            if (level <= Unlocked) return;
+            PlayerPrefs.SetInt(KUnlocked, level);
+            PlayerPrefs.Save();
+        }
+
+        // Best star rating (0-3) per level.
+        public static int Stars(int level) => PlayerPrefs.GetInt(KStars + level, 0);
+
+        public static void SetStars(int level, int stars)
+        {
+            if (stars <= Stars(level)) return;
+            PlayerPrefs.SetInt(KStars + level, stars);
+            PlayerPrefs.Save();
         }
 
         // Story beats already shown, as a bit mask (StoryBeat.Id is the bit index).

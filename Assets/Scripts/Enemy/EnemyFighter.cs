@@ -49,7 +49,6 @@ namespace Taken
 
         public override void EnterNeutral() { Sm.Change(new ThinkState()); }
 
-        protected virtual void OnCreated() { }
 
         // Which state runs once the warning is over. Bosses add their own for slams, charges and summons.
         protected virtual FState BeginAttack(EnemyAttack a) => a.Grab ? new BearHugState(a) : new StrikeState(a);
@@ -120,8 +119,44 @@ namespace Taken
 
         // ---- hit reactions ----
 
+        // Riot guard: the shield soaks light hits from the front. Heavies chip it faster; once it breaks the guard is gone.
+        protected float guardHp = 60f;
+        GameObject shieldProp;
+
+        protected virtual void OnCreated()
+        {
+            if (Def.Kind != EnemyKind.Riot) return;
+            shieldProp = Decor.Add(Puppet.Chest, PrimitiveType.Cube, new Vector3(0.24f, 0.28f, 0f), new Vector3(0.07f, 0.85f, 0.6f), Def.Accent);
+            Decor.Add(shieldProp.transform, PrimitiveType.Cube, new Vector3(0.6f, 0.1f, 0f), new Vector3(0.4f, 0.12f, 0.7f), new Color(0.75f, 0.8f, 0.9f, 1f), true);
+        }
+
+        bool GuardAbsorbs(ref HitInfo h)
+        {
+            if (Def.Kind != EnemyKind.Riot || guardHp <= 0f) return false;
+            bool front = h.Attacker == null || (h.Attacker.Pos.x - Pos.x) * Dir > 0f;
+            if (!front) return false;
+
+            bool breaks = h.Heavy || h.Finisher || h.Unblockable || h.Stagger >= Stagger.Launch;
+            guardHp -= h.Damage * (breaks ? 2.5f : 1f);
+            h.Damage *= breaks ? 0.5f : 0.08f;
+            Fx.I.Burst(h.Point, Palette.Gold, 5, 3f, 0.1f);
+            Sfx.Block();
+            if (guardHp <= 0f)
+            {
+                guardHp = 0f;
+                if (shieldProp != null) Destroy(shieldProp);
+                Puppet.Flash(Palette.Gold, 0.3f);
+                Fx.I.Burst(Pos + new Vector3(Dir * 0.4f, 1.2f, 0f), Palette.Ash, 14, 5f, 0.2f);
+                BrawlerHud.I?.Status("GUARD BROKEN", Palette.Gold);
+                if (h.Stagger < Stagger.Stagger) h.Stagger = Stagger.Stagger;
+                return false; // the breaking hit staggers
+            }
+            return !breaks; // light hits bounce off without a reaction
+        }
+
         public override bool ModifyIncoming(ref HitInfo h)
         {
+            if (Def.Kind == EnemyKind.Riot && GuardAbsorbs(ref h)) return true;
             if (Def.Armor < 1f && !h.Heavy && h.Stagger < Stagger.Launch) h.Damage *= Def.Armor;
             if (Def.Poise <= 0f) return false;
 
@@ -202,7 +237,7 @@ namespace Taken
                 bool ready = Time.time >= E.nextAttackAt && !t.Downed;
                 Vector2 move = Vector2.zero;
 
-                if (def.Kind == EnemyKind.Gunman) move = GunmanMove(a, t, dx, dz, adx, adz, ready);
+                if (def.Kind == EnemyKind.Gunman || def.Kind == EnemyKind.Sniper) move = GunmanMove(a, t, dx, dz, adx, adz, ready);
                 else move = MeleeMove(a, dx, dz, adx, adz, ready);
 
                 F.Walk(move, E.MoveSpeed, dt);
@@ -210,7 +245,7 @@ namespace Taken
                 speed01 = Mathf.Clamp01(move.magnitude);
                 phase += dt * 10f * speed01;
                 Poses.Locomotion(F.Cur, phase, speed01, Time.time + F.GetInstanceID() * 0.1f);
-                if (def.Kind == EnemyKind.Gunman && def.Held != null) Pose.Lerp(F.Cur, Poses.GunAim, 0.5f, F.Cur);
+                if ((def.Kind == EnemyKind.Gunman || def.Kind == EnemyKind.Sniper) && def.Held != null) Pose.Lerp(F.Cur, Poses.GunAim, 0.5f, F.Cur);
 
                 // Attack if the plan fits and a token is free.
                 if (ready && InRange(a, adx, adz) && Combat.TryToken(F))
@@ -262,8 +297,9 @@ namespace Taken
 
                 // Back off if the player closes in, unless cornered against the arena edge: then pistol-whip.
                 bool cornered = (F.Pos.x - sx * 1f) <= Arena.XMin + 0.4f && sx > 0f || (F.Pos.x - sx * 1f) >= Arena.XMax - 0.4f && sx < 0f;
-                if (adx < 2.4f && !cornered) { m.x = -sx; E.plan = E.Def.Attacks[0]; return m + new Vector2(0f, adz > 0.7f ? sz * 0.4f : 0f); }
-                if (adx < 2.4f && cornered) { E.plan = E.Def.Attacks[1]; if (adx > 1.1f) m.x = sx; if (adz > 0.3f) m.y = sz; return m; }
+                float close = E.Def.Kind == EnemyKind.Sniper ? 4.2f : 2.4f;
+                if (adx < close && !cornered) { m.x = -sx; E.plan = E.Def.Attacks[0]; return m + new Vector2(0f, adz > 0.7f ? sz * 0.4f : 0f); }
+                if (adx < close && cornered) { E.plan = E.Def.Attacks[1]; if (adx > 1.1f) m.x = sx; if (adz > 0.3f) m.y = sz; return m; }
 
                 if (adx > E.Def.Standoff + 1.5f) m.x = sx * 0.8f;
                 else if (adx < E.Def.Standoff - 1.5f) m.x = -sx * 0.6f;
@@ -307,7 +343,7 @@ namespace Taken
                 if (t != null) F.Face(t.Pos.x - F.Pos.x);
 
                 // Gunmen keep tracking the player's lane until the last moment so the shot can still be read and dodged.
-                if (a.Shoot && t != null && T < Dur - 0.3f)
+                if (a.Shoot && t != null && T < Dur - a.LockTime)
                 {
                     float dz = t.Pos.z - F.Pos.z;
                     if (Mathf.Abs(dz) > 0.08f) F.Walk(new Vector2(0f, Mathf.Sign(dz) * 0.9f), E.Def.Speed, dt);
@@ -368,7 +404,7 @@ namespace Taken
                     if (!fired && T >= d.Startup)
                     {
                         fired = true;
-                        Projectile.Fire(F, F.Pos.x + F.Dir * 0.85f, F.Pos.z, F.Pos.y + 1.28f, F.Dir, d.Damage, 18f, d.Kind, Palette.Blood);
+                        Projectile.Fire(F, F.Pos.x + F.Dir * 0.85f, F.Pos.z, F.Pos.y + 1.28f, F.Dir, d.Damage, a.ProjSpeed, d.Kind, Palette.Blood);
                         Sfx.Shot();
                         SideCamera.Shake(0.06f);
                     }

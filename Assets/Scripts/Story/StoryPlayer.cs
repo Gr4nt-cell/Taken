@@ -25,46 +25,6 @@ namespace Taken
         public List<StoryPanel> Panels = new();
     }
 
-    // Story beats between tiers. Milestone 3 ships the framework and the beat after tier 1; the other 29 are content for milestone 5.
-    public static class StoryBeats
-    {
-        public static StoryBeat AfterLevel(int level)
-        {
-            if (level == 1) return Tier1;
-            return null;
-        }
-
-        static readonly StoryBeat Tier1 = new StoryBeat
-        {
-            Id = 0,
-            Title = "TIER 1 CLEARED",
-            Panels =
-            {
-                new StoryPanel
-                {
-                    Caption = "The Doorman is down. In his coat, a gold coin stamped with a tower inside a broken ring.",
-                    Motif = Motif.Tower, Tint = new Color(0.16f, 0.12f, 0.1f), Seconds = 6f
-                },
-                new StoryPanel
-                {
-                    Caption = "A memory, loud as the street.", Who = Cast.Mother, Line = "You say you're done fighting, Marcus. Then be done. Be here.",
-                    Motif = Motif.Voice, Tint = new Color(0.28f, 0.2f, 0.14f), Seconds = 6.5f, VoiceId = "story1_claire"
-                },
-                new StoryPanel
-                {
-                    Caption = "Saved on his phone. He has played it every night since.", Who = Cast.Daughter + " (voicemail)",
-                    Line = "Hi Daddy, it's me. Can you bring the blue crayon home? Okay. Bye. Love you.",
-                    Motif = Motif.Voicemail, Tint = new Color(0.1f, 0.14f, 0.2f), Seconds = 7f, VoiceId = "story1_mia"
-                },
-                new StoryPanel
-                {
-                    Caption = "Far above, a radio crackles.", Who = "RADIO", Line = "He's coming up. Tell the Second Floor to be ready.",
-                    Motif = Motif.Tower, Tint = new Color(0.1f, 0.1f, 0.14f), Seconds = 6f
-                },
-            }
-        };
-    }
-
     // Plays a StoryBeat as stylised comic panels: a framed picture, a caption box, a quoted line, optional voice.
     // Tap, Enter or the confirm button advances; panels also advance on their own after a few seconds.
     public class StoryPlayer : MonoBehaviour
