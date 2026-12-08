@@ -40,7 +40,7 @@ namespace Taken
         Font font;
         Image frame, picture;
         Text caption, quote, hint, title;
-        CineAudio audio;
+        new CineAudio audio;
         readonly List<Image> bars = new();
         Image pulse;
         Motif motif;

@@ -150,7 +150,7 @@ namespace Taken
             };
             def.Body = Body("Dutch Varga", BossBody.Human, BossLook.Plain, 1, 520f,
                 new Color(0.58f, 0.43f, 0.35f), new Color(0.45f, 0.08f, 0.1f), new Color(0.1f, 0.1f, 0.12f), new Color(0.75f, 0.58f, 0.2f));
-            Attacks.Build(def, false);
+            BossAttacks.Build(def, false);
             return def;
         }
 
@@ -202,7 +202,7 @@ namespace Taken
                 def.Guards = new[] { new EnemyDef[0], new[] { echo, echo }, new[] { echo, echo, echo } };
             }
             // A major introduces its mechanics one per phase: the first is live at once, the rest unlock later.
-            Attacks.Build(def, true);
+            BossAttacks.Build(def, true);
             return def;
         }
 
@@ -312,7 +312,7 @@ namespace Taken
             def.Body = Body(def.Name, arch, look, level, hp, skin, cloth, pants, accent);
             if (set == AttackSet.Gunner) def.Body.Held = Weapons.Pistol;
             if ((mechs & BossMech.Shield) != 0) def.ShieldHp = 120f + level * 4f;
-            Attacks.Build(def, false);
+            BossAttacks.Build(def, false);
             return def;
         }
 
@@ -493,7 +493,7 @@ namespace Taken
     }
 
     // The signature attack sets and the mechanic moves.
-    static class Attacks
+    static class BossAttacks
     {
         static readonly Pose Backhand = Pose.Make(-6, 0, 20, 100, 150, 20, 12, -10, -20, -15, -0.06f, -0.05f);
         static readonly Pose SwingEnd = Pose.Make(30, 0, 25, 100, 95, 10, 10, -12, -32, -10, 0.34f, -0.08f);
