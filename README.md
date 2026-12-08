@@ -1,41 +1,118 @@
-# Taken
+# TAKEN
 
-A top-down action-survival game for Android, built in Unity 6.
+A gritty 2.5D side-scrolling beat 'em up for Android, built in Unity (C#, URP, IL2CPP, ARM64, min Android 8 / API 26).
+Marcus Hale (placeholder name) fights up a tower to get his daughter back. Tone is grim and bruising, not gory.
+All characters and story are original.
 
-The dark took everyone else. You carry the last ember. Drag to move; it fires on its own at the nearest Taken. Survive 90 seconds until dawn.
+## Status: Milestone 1 of 7 (player controller and combat feel)
 
-- **Controls:** drag anywhere to move (floating joystick). WASD / arrows and mouse drag work in the Editor.
-- **Pressure:** Wisps (fast, weak) and Brutes (slow, tough) spawn faster over time.
-- **Progression:** the ember gains an extra bolt at 0:30 and again at 1:00.
-- **Win / lose:** reach dawn, or lose all health. Tap to restart.
+This milestone is a playable **training yard**: one fighter, three punching-bag enemies, no levels yet.
+It is written without access to a Unity Editor, so it has been syntax-checked but **never run**.
+Expect to fix a few compile or tuning problems the first time you open it (see "First open").
 
-## Open it
+| # | Milestone | State |
+|---|-----------|-------|
+| 1 | Player controller and combat feel | **this branch** |
+| 2 | Enemy AI, weapons, one finished level with a boss | next |
+| 3 | Intro cinematic and story flow | |
+| 4 | Modular boss system and the first 3 tiers | |
+| 5 | Full 300-level tower, progression and balance | |
+| 6 | Visual polish and audio | |
+| 7 | Optimization and release build | |
 
-1. Open the folder in Unity Hub. It targets Unity 6 (`6000.0.x`, see `ProjectSettings/ProjectVersion.txt`); Hub offers to upgrade if you have a different 6.x.
-2. Let it import. On first open `Assets/Editor/TakenSetup.cs` creates `Assets/Scenes/Main.unity`, adds it to Build Settings and sets the Android settings (package `com.gr4ntcell.taken`, IL2CPP, ARM64, min API 26, landscape).
-3. Press Play. The game builds itself in code, so it runs in any scene.
+## First open
+
+1. Install **Unity 6 (6000.0.x)** with the **Android Build Support** module (OpenJDK + SDK/NDK).
+   `ProjectSettings/ProjectVersion.txt` pins `6000.0.58f2`; if you have a different 6000.0 patch, let Unity upgrade it.
+2. Open the folder in Unity Hub. Package Manager pulls the Input System, uGUI and URP (17.0.3).
+3. On first load `Assets/Editor/TakenSetup.cs` runs once. It sets Android settings, landscape-only orientation, switches
+   input handling to **Both** (then asks to restart Unity), tries to create a URP asset, adds the runtime shaders to
+   Always Included Shaders, and creates `Assets/Scenes/Main.unity`. Re-run it any time from **Taken > Apply Project Setup**.
+4. Press Play. The arena builds itself from code, so any scene works, including an empty one.
+
+If the URP asset could not be created automatically, the console says so and the game runs on the Built-in pipeline.
+To use URP: Create > Rendering > URP Asset (with Universal Renderer), then assign it in Project Settings > Graphics and in every Quality level.
+
+## Controls
+
+| Action | Keyboard | Xbox | PlayStation | Touch |
+|---|---|---|---|---|
+| Move | WASD / arrows | Left stick / d-pad | Left stick / d-pad | Floating joystick (left half) |
+| Light | J | X | Square | LIGHT |
+| Heavy | K | Y | Triangle | HEAVY |
+| Kick | L | RB | R1 | KICK |
+| Dodge-roll | Space | A | Cross | DODGE |
+| Block (hold) | Shift | B | Circle | BLOCK |
+| Grab | E | LB | L1 | GRAB |
+| Special (hold, release) | Q | RT | R2 | SPECIAL |
+| Pause | Esc / P | Start | Options | II button |
+
+Controls hot-swap: touch buttons hide when a pad or keyboard is used, and the on-screen hints follow the active device.
+Remapping, repositionable touch controls, settings and haptics options come in a later milestone (rumble is already wired for pads).
+
+## Combat
+
+- **Combos:** Light, Heavy and Kick branch into each other. The longest chain is 6 hits (for example Jab, Cross, Hook, Elbow, Knee, Sledge).
+  Inputs are buffered for 0.22 s, and a move can be chained early once it connects.
+- **Block:** hold to guard, which drains the guard meter. Tap block just before a hit lands for a **perfect block** (0.14 s window): no damage, Fury gain.
+- **Dodge-roll:** brief invulnerability. Dodging an attack at the last moment triggers a slow-mo "near miss".
+- **Grab and throw:** Grab a nearby enemy, Light/Kick to knee them (up to 3), Heavy or Grab again to throw. Thrown enemies hit others.
+- **Special:** costs 50 Fury. Hold to charge (up to about 1.4 s), release for an unblockable shockwave. Fury builds from landing hits.
+- **Feel:** hit-stop, screen shake, camera punch-ins, slow-mo finishers, rumble on pads.
+- **Enemy telegraphs:** a **red** flash is a blockable swing, a **yellow** flash is an unblockable smash, so dodge it.
+- **Dummy modes** (pause menu): Passive, Aggressive, Blocker.
+
+## Project layout
+
+```
+Assets/
+  Editor/        TakenSetup (project settings, URP, scene), TakenBuild (AAB build)
+  Scripts/
+    Core/        StateMachine, TimeFx (hit-stop, slow-mo, pause), Mats, Art, Fx, AudioSynth (procedural sound)
+    Input/       GameInput (keyboard, gamepad, touch into one frame), TouchControls
+    Character/   Puppet (procedural rig), Poses
+    Combat/      Fighter, PlayerFighter, DummyEnemy, AttackData (combo tree), Combat (hit resolution)
+    Game/        TrainingArena (boot and arena), SideCamera
+    UI/          BrawlerHud (bars, combo, pause menu)
+```
 
 ## Build for Android
 
-Install the Android Build Support module, then use the menu **Taken > Build Android AAB**. Output: `Builds/Taken.aab`.
+- Editor: **Taken > Build Android AAB** writes `Builds/Taken.aab`.
+- Batch: `Unity -batchmode -quit -projectPath . -executeMethod Taken.Editor.TakenBuild.BuildAndroid`.
+- Signing keystore setup and the Play Store listing come in milestone 7.
 
-Headless: `Unity -batchmode -quit -projectPath . -buildTarget Android -executeMethod Taken.Editor.TakenBuild.BuildAndroid`
+## Test checklist
 
-Sign the bundle with your own keystore in Player Settings before uploading to Play.
+Touch (phone or tablet, landscape, also try rotating 180 degrees):
+- [ ] Joystick appears wherever the left thumb lands and walks smoothly in all 4 directions, including depth lanes.
+- [ ] Every button fires on first touch, and two buttons can be held at once (move plus block, move plus attack).
+- [ ] Buttons are reachable with thumbs and not hidden under notch, cut-out or gesture bars.
+- [ ] Combo of 6 hits can be chained by tapping, and a fast tap during recovery is not dropped.
+- [ ] Hold SPECIAL charges (glow and rising sound), release fires. Releasing early cancels with no Fury spent.
+- [ ] Pause button opens the menu, taps on Resume, Dummy mode and Restart work, and time resumes.
+- [ ] Plugging in a pad or keyboard hides touch controls. Touching the screen brings them back.
+- [ ] Frame rate stays near 60 with all three dummies fighting.
 
-## Layout
+Controller (Xbox and PlayStation if possible):
+- [ ] Layout matches the table above, and on-screen hints show the right button names for each pad.
+- [ ] Stick dead-zone feels right, with no drift while standing still.
+- [ ] Triggers charge and fire the special, and rumble fires on hits and when hurt.
+- [ ] D-pad and A/Cross navigate the pause menu. Start/Options toggles pause.
+- [ ] Hot-swap between pad, keyboard and touch mid-fight with no stuck inputs.
 
-| Path | What it does |
-|---|---|
-| `Assets/Scripts/GameManager.cs` | Run state, spawning, combat, win/lose, camera |
-| `Assets/Scripts/Player.cs`, `Enemy.cs`, `Bolt.cs` | Gameplay objects |
-| `Assets/Scripts/Hud.cs` | Health, timer, joystick, title and end screens |
-| `Assets/Scripts/Inp.cs` | Touch / mouse / keyboard input (legacy Input Manager or Input System) |
-| `Assets/Scripts/Art.cs`, `Fx.cs`, `AudioSynth.cs` | Generated sprites, particles and sound |
-| `Assets/Editor/` | First-open setup and Android build menu |
+Combat feel (any input):
+- [ ] Hits feel weighty: hit-stop, shake and sound line up. Heavy and finisher hits are clearly stronger than light ones.
+- [ ] Red telegraph is blockable, yellow is not, and the wind-up is readable at about 0.5 to 0.85 s.
+- [ ] Perfect block and near-miss dodge are achievable but not trivial.
+- [ ] One enemy attacks at a time (attack-token) so the player is never swarmed unfairly.
+- [ ] Grab, knee, throw and thrown-enemy collisions behave. Pausing mid-hit-stop does not leave time frozen.
 
-All art and audio is generated at runtime, so there are no imported assets yet. Swap in real sprites and sounds as you go.
+## Known limits (honest list)
 
-## Status
-
-First scaffold, written without the Unity Editor available. It has not been opened or play-tested in Unity yet, so expect to fix small compile or tuning issues on first import.
+- **Not compiled or run in Unity yet.** First-open errors are likely. Please send me the console output and I will fix them.
+- Characters are a placeholder procedural rig built from primitives, with hand-authored poses and no skinned meshes or mocap.
+  The spec's realistic PBR characters and animations are not in this milestone (milestones 2 and 6).
+- No post-processing, no Cinemachine, no real art or music yet (sound is synthesized at runtime).
+- The pinned Unity patch (6000.0.58f2) and URP version (17.0.3) were not verified against your install.
+- Only the keyboard, pad and touch defaults above exist. Remapping and settings screens come later.
