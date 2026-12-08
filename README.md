@@ -4,18 +4,20 @@ A gritty 2.5D side-scrolling beat 'em up for Android, built in Unity (C#, URP, I
 Marcus Hale (placeholder name) fights up a tower to get his daughter back. Tone is grim and bruising, not gory.
 All characters and story are original.
 
-## Status: Milestone 2 of 7 (enemies, weapons, one finished level with a boss)
+## Status: Milestone 3 of 7 (intro cinematic and story flow)
 
-The game now boots straight into **Level 1: The Street**: four waves, a checkpoint after each, then the boss Dutch Varga.
-The M1 training yard is still there (pause menu > Training yard) for practising combat and trying every weapon.
+First launch plays the **90-second intro** (not skippable the first time), a title card, then smash-cuts into **Level 1: The Street**.
+After that the game opens on a **title screen**: Play, Replay intro, Training yard, Toned-down scenes, Subtitles.
+Clearing level 1 for the first time plays a short **story beat** (comic-style panels) before the results.
+Everything from M1 and M2 still works: the training yard (pause menu > Training yard), weapons, enemies and the boss.
 It is written without access to a Unity Editor, so it has been syntax-checked but **never compiled or run**.
 Expect to fix a few compile or tuning problems the first time you open it (see "First open").
 
 | # | Milestone | State |
 |---|-----------|-------|
 | 1 | Player controller and combat feel | done (branch `claude/m1-player-combat`) |
-| 2 | Enemy AI, weapons, one finished level with a boss | **this branch** |
-| 3 | Intro cinematic and story flow | |
+| 2 | Enemy AI, weapons, one finished level with a boss | done (branch `claude/m2-enemies-level`) |
+| 3 | Intro cinematic and story flow | **this branch** |
 | 4 | Modular boss system and the first 3 tiers | |
 | 5 | Full 300-level tower, progression and balance | |
 | 6 | Visual polish and audio | |
@@ -105,20 +107,44 @@ Weapons are placed along the street (pipe, bat, knife).
 
 **Stars** (shown on the results screen): one for finishing under the time target (3:30), one for taking little damage (under 90), one for a best combo of 8 or more.
 
+## Intro and story (milestone 3)
+
+**The intro** plays live in the engine on a small Timeline-style player (`Story/Cinematic.cs`). Shots, subtitles, sound cues and the set are data
+in `Story/IntroCinematic.cs`; actors are the same procedural puppets as the fights. It follows the seven beats of the spec:
+quiet dinner, warning signs (headlights, the dog goes silent, the lights flicker), the break-in (handheld, low-key), the stand and the silhouette
+(a gunshot over black, then a scream, nothing shown), Mia carried out with the tower-in-a-broken-ring emblem on the leader's coat, the aftermath
+(rain, sirens, the dropped drawing, Marcus lifting his head), then the TAKEN title card and a smash cut into the first fight.
+The score is synthesized (piano that curdles into heartbeat and percussion, silence at the shot, piano and rain after).
+
+- **Skip:** first viewing cannot be skipped. On replays, tap / Enter / Start once to show "Press again to skip", then again to skip.
+- **Replay intro:** title screen menu.
+- **Toned-down scenes (title screen toggle):** quieter gunshot, scream, door and percussion, softer camera shake, no flashing police lights.
+- **Subtitles (title screen toggle):** on by default. Speaker names are in gold.
+- **Voice acting:** the project ships subtitles only. Drop recorded clips into `Assets/Resources/Voice/` named `intro_01` to `intro_15`,
+  `story1_claire` and `story1_mia` and they play automatically; "Daddy!" uses a synthesized stand-in cry until a clip exists.
+- **Pre-rendered video:** if a clip exists at `Assets/Resources/Cinematics/Intro` (for example one generated from `docs/INTRO_VIDEO_PROMPT.md`),
+  the player plays it through a VideoPlayer instead of the live scene. The subtitle times in `IntroCinematic.Subtitles` then need matching to your clip.
+- **Names are placeholders** (Marcus, Claire, Mia, Rex): change them in `Cast` in `IntroCinematic.cs`.
+
+**Story beats** between tiers are `StoryBeat` data (`Story/StoryPlayer.cs`): panels with a caption, a quoted line, a motif (tower emblem, voice,
+voicemail, drawing), optional voice id and auto-advance. The beat after tier 1 is written. The other 29 arrive with the tower in milestone 5.
+Which beats you have seen is saved locally (`Core/SaveData.cs`).
+
 ## Project layout
 
 ```
 Assets/
   Editor/        TakenSetup (project settings, URP, scene), TakenBuild (AAB build)
   Scripts/
-    Core/        StateMachine, TimeFx (hit-stop, slow-mo, pause), Mats, Art, Fx, AudioSynth (procedural sound)
+    Core/        StateMachine, TimeFx (hit-stop, slow-mo, pause), Mats, Art, Fx, AudioSynth (procedural sound), CineAudio (cut-scene audio), SaveData
     Input/       GameInput (keyboard, gamepad, touch into one frame), TouchControls
     Character/   Puppet (procedural rig), Poses
+    Story/       Cinematic (timeline-style player), IntroCinematic (intro data and set), StoryPlayer (story panels and beats)
     Combat/      Fighter, PlayerFighter, DummyEnemy, AttackData (combo tree), Combat (hit resolution, attacker cap),
                  Weapons, WeaponPickup, Projectile
     Enemy/       EnemyDef (data-driven enemy types and attacks), EnemyFighter (AI), BossFighter (+ BossDef, Doorman)
     Level/       LevelDef (waves, pickups, boss, star targets), LevelDirector (flow, checkpoints, scenery, results)
-    Game/        GameDirector (boot, modes, spawning), TrainingArena, SideCamera, Balance (difficulty), WorldKit
+    Game/        GameDirector (boot, title, modes, spawning), TrainingArena, TitleScene, SideCamera, Balance (difficulty), WorldKit
     UI/          BrawlerHud (bars, weapon, boss bar, banners, menus)
 ```
 
@@ -168,7 +194,28 @@ Combat feel (any input):
 - [ ] Pause > Training yard and Back to level both work. Touch menu taps work.
 - [ ] Frame rate near 60 with 4 enemies plus projectiles and the boss on a mid-range phone.
 
+## M3 test checklist
+
+- [ ] Fresh install (or clear app data): the intro plays automatically, cannot be skipped, and the screen shows letterbox bars and subtitles.
+- [ ] The seven beats are readable: dinner, headlights and the quiet dog, door crash, silhouette at the window, Mia carried out, aftermath, title card.
+- [ ] Gunshot cuts to black, scream plays over black, nothing violent is ever drawn. Characters stay on screen and in the right rooms (cameras are hand-placed and unverified, see below).
+- [ ] After the title card the game smash-cuts into level 1 with a hit-stop and the level banner.
+- [ ] Relaunch: the title screen shows (rain, the tower, Marcus). Play starts level 1, Replay intro plays the intro, and a tap then a second tap skips it back to the title.
+- [ ] Toned-down on: gunshot, scream and door are clearly quieter, and the police lights do not flash. Subtitles off hides the text.
+- [ ] Touch: menu taps work on the title screen, touch controls and the HUD are hidden during the intro, no stray pause menu opens.
+- [ ] Controller and keyboard: d-pad or W/S and A or Enter move through the title menu.
+- [ ] Clear level 1 for the first time: four story panels play (tap to advance, they also advance on their own), then the results menu. The second time they are skipped.
+- [ ] Rotate the phone during the intro and on the title screen: bars, subtitles and the title card stay centred.
+
 ## Known limits (honest list)
+
+- **Milestone 3's intro was composed without ever seeing it.** Camera positions, actor poses and timings are hand-written numbers. Expect to nudge shots, poses
+  (sitting, kneeling and crawling are the riskiest) and prop placement in `IntroCinematic.cs` after you watch it once. The pre-rendered route above is the fallback.
+- The intro is live in the engine on the placeholder puppets, not a pre-rendered PBR video through Timeline and Cinemachine. Those packages arrive with the visual polish milestone.
+- No recorded voice acting or music: subtitles, a synthesized score and a synthesized stand-in cry are used.
+- The dog is a block model with a head-bob. Story panels use simple shapes, not painted comic art.
+- Only the title screen has Replay intro and the toned-down toggle. A full settings screen (graphics, audio, controls, language, accessibility) comes later.
+- Only the tier 1 story beat exists.
 
 - Level 1 shows all four enemy types at once. In the shipped tower they are introduced one at a time.
 - No snipers, elites, animals or aliens yet, and no weak-point or multi-phase boss system (milestone 4 makes bosses modular).

@@ -75,6 +75,132 @@ namespace Taken
             });
         }
 
+
+        // ---- cinematic sounds (milestone 3) ----
+
+        // Soft piano-ish note: a few decaying partials with a slow attack so it never clicks.
+        public static AudioClip Piano(float f, float dur, float vol)
+        {
+            return Make("piano", dur, t =>
+            {
+                float env = Mathf.Clamp01(t / 0.012f) * Mathf.Exp(-t * 1.9f) * Mathf.Clamp01((dur - t) / 0.3f);
+                float w = Mathf.Sin(2f * Mathf.PI * f * t)
+                        + 0.42f * Mathf.Sin(2f * Mathf.PI * f * 2f * t) * Mathf.Exp(-t * 2.5f)
+                        + 0.2f * Mathf.Sin(2f * Mathf.PI * f * 3f * t) * Mathf.Exp(-t * 4f)
+                        + 0.08f * Mathf.Sin(2f * Mathf.PI * f * 4.01f * t) * Mathf.Exp(-t * 6f);
+                return w * env * vol * 0.5f;
+            });
+        }
+
+        // Looping pad from partials snapped to quarter-hertz so the 4 s loop is seamless.
+        public static AudioClip Pad(float[] freqs, float vol, float tremolo = 0.5f)
+        {
+            var snapped = new float[freqs.Length];
+            for (int i = 0; i < freqs.Length; i++) snapped[i] = Mathf.Round(freqs[i] * 4f) / 4f;
+            return Make("pad", 4f, t =>
+            {
+                float s = 0f;
+                for (int i = 0; i < snapped.Length; i++) s += Mathf.Sin(2f * Mathf.PI * snapped[i] * t) / (1f + i * 0.4f);
+                float trem = 0.8f + 0.2f * Mathf.Sin(2f * Mathf.PI * tremolo * t);
+                return s * vol * trem / Mathf.Max(1, snapped.Length) * 1.6f;
+            });
+        }
+
+        // Looping rain: filtered noise with a cross-faded seam.
+        public static AudioClip Rain(float vol)
+        {
+            const float dur = 4f;
+            int n = (int)(Rate * dur);
+            var rng = new System.Random(21);
+            var data = new float[n];
+            float lp = 0f, lp2 = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (white - lp) * 0.38f;
+                lp2 += (lp - lp2) * 0.5f;
+                data[i] = (lp - lp2) * 2.2f * vol;
+            }
+            int x = Rate / 5;
+            for (int i = 0; i < x; i++)
+            {
+                float k = i / (float)x;
+                data[n - x + i] = data[n - x + i] * (1f - k) + data[i] * k;
+            }
+            var clip = AudioClip.Create("rain", n - x, 1, Rate, false);
+            var cut = new float[n - x];
+            System.Array.Copy(data, cut, n - x);
+            clip.SetData(cut, 0);
+            return clip;
+        }
+
+        // Two-tone distant siren, lowpassed so it reads as far away.
+        public static AudioClip Siren(float dur, float vol)
+        {
+            float lp = 0f, phase = 0f;
+            return Make("siren", dur, t =>
+            {
+                float f = 620f + 180f * Mathf.Sin(2f * Mathf.PI * 0.42f * t);
+                phase += 2f * Mathf.PI * f / Rate;
+                float raw = Mathf.Sign(Mathf.Sin(phase)) * 0.5f + Mathf.Sin(phase) * 0.5f;
+                lp += (raw - lp) * 0.06f;
+                float env = Mathf.Clamp01(t / 1.2f) * Mathf.Clamp01((dur - t) / 1.5f);
+                return lp * env * vol;
+            });
+        }
+
+        // Electrical buzz for flickering lights.
+        public static AudioClip Buzz(float dur, float vol)
+        {
+            var rng = new System.Random(9);
+            return Make("buzz", dur, t =>
+            {
+                float gate = ((int)(t * 18f) % 3 == 0 || rng.NextDouble() < 0.02) ? 0.2f : 1f;
+                float env = Mathf.Clamp01(t / 0.05f) * Mathf.Clamp01((dur - t) / 0.2f);
+                float w = Mathf.Sin(2f * Mathf.PI * 100f * t) + 0.5f * Mathf.Sin(2f * Mathf.PI * 200f * t) + 0.25f * Mathf.Sin(2f * Mathf.PI * 300f * t);
+                return w * 0.3f * gate * env * vol;
+            });
+        }
+
+        // A bark-ish noise burst with a falling pitch. Placeholder for a recorded dog.
+        public static AudioClip Bark(float vol)
+        {
+            var rng = new System.Random(17);
+            float phase = 0f, lp = 0f;
+            return Make("bark", 0.28f, t =>
+            {
+                float f = Mathf.Lerp(480f, 260f, t / 0.28f);
+                phase += 2f * Mathf.PI * f / Rate;
+                float env = Mathf.Exp(-t * 11f) * Mathf.Clamp01(t / 0.01f);
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (white - lp) * 0.3f;
+                return (Mathf.Sin(phase) * 0.6f + Mathf.Sin(phase * 2f) * 0.3f + lp * 0.5f) * env * vol;
+            });
+        }
+
+        // Vowel-like cry: harmonics of a gliding pitch shaped by two formants. A stand-in for recorded voice acting.
+        public static AudioClip Cry(float dur, float f0, float f1, float vol, bool scream)
+        {
+            float phi = 0f;
+            var rng = new System.Random(31);
+            return Make("cry", dur, t =>
+            {
+                float k = t / dur;
+                float f = Mathf.Lerp(f0, f1, k) * (1f + 0.02f * Mathf.Sin(2f * Mathf.PI * 6f * t));
+                phi += 2f * Mathf.PI * f / Rate;
+                float s = 0f;
+                for (int h = 1; h <= 18; h++)
+                {
+                    float hf = h * f;
+                    float a = Mathf.Exp(-Mathf.Pow((hf - 900f) / 380f, 2f)) + 0.6f * Mathf.Exp(-Mathf.Pow((hf - 2000f) / 700f, 2f));
+                    s += Mathf.Sin(phi * h) * a / h;
+                }
+                float breath = (float)(rng.NextDouble() * 2.0 - 1.0) * (scream ? 0.12f : 0.04f);
+                float env = Mathf.Clamp01(t / 0.05f) * Mathf.Clamp01((dur - t) / (scream ? 0.4f : 0.2f));
+                return (s * 0.55f + breath) * env * vol;
+            });
+        }
+
         static AudioClip Make(string name, float dur, System.Func<float, float> f)
         {
             int n = (int)(Rate * dur);
@@ -91,6 +217,11 @@ namespace Taken
     {
         static Sfx I;
         AudioSource[] voices;
+        AudioSource musicSrc;
+        const float MusicBase = 0.22f;
+
+        // 0 silences the ambient drone (cut-scenes bring their own score); 1 is the normal level.
+        public static void MusicLevel(float k) { if (I != null && I.musicSrc != null) I.musicSrc.volume = MusicBase * Mathf.Clamp01(k); }
         int next;
         AudioClip shot, whooshL, whooshH, hitL, hitH, hitF, block, parry, roll, charge, boom, ping, hurt, thrown;
 
@@ -125,11 +256,11 @@ namespace Taken
             hurt = AudioSynth.Impact(0.25f, 180f, 60f, 0.6f, 0.9f);
             thrown = AudioSynth.Whoosh(0.3f, 0.4f, 0.5f);
 
-            var music = gameObject.AddComponent<AudioSource>();
-            music.clip = AudioSynth.Drone();
-            music.loop = true;
-            music.volume = 0.22f;
-            music.Play();
+            musicSrc = gameObject.AddComponent<AudioSource>();
+            musicSrc.clip = AudioSynth.Drone();
+            musicSrc.loop = true;
+            musicSrc.volume = MusicBase;
+            musicSrc.Play();
         }
 
         static void Play(AudioClip c, float vol = 1f, float pitchVar = 0.08f)

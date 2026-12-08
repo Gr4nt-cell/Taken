@@ -18,7 +18,7 @@ namespace Taken
     {
         public static GameDirector I;
 
-        public enum GameMode { Level, Training }
+        public enum GameMode { Title, Level, Training }
 
         public PlayerFighter Player;
         public BossFighter Boss;
@@ -72,7 +72,9 @@ namespace Taken
             SideCamera.Setup(cam, temp);
 
             BrawlerHud.Create();
-            StartLevel();
+            // First launch: the intro, then straight into the first fight. After that: the title screen.
+            if (!SaveData.IntroSeen) PlayIntro(true);
+            else ShowTitle();
         }
 
         // ---- modes ----
@@ -84,6 +86,8 @@ namespace Taken
             WeaponPickup.ClearAll();
             Combat.ResetTokens();
             TimeFx.Paused = false;
+            GameInput.Suppress = false;
+            Player = null;
             Boss = null;
             Level = null;
             modeRoot = new GameObject(name).transform;
@@ -112,17 +116,64 @@ namespace Taken
             BrawlerHud.I?.Go(false);
         }
 
+        // ---- title and cinematic ----
+
+        public void ShowTitle()
+        {
+            Mode = GameMode.Title;
+            NewRoot("Title");
+            Sfx.MusicLevel(1f);
+            TitleScene.Begin(modeRoot);
+            GameInput.Suppress = true;
+            BrawlerHud.I?.Go(false);
+            BrawlerHud.I?.OpenMenu("TAKEN", "A father's climb", TitleItems(), false, false);
+        }
+
+        public void PlayIntro(bool firstRun)
+        {
+            NewRoot("Cinema");
+            BrawlerHud.I?.CloseMenu();
+            BrawlerHud.I?.Go(false);
+            // The first viewing cannot be skipped; replays can.
+            Cinematic.Play(IntroCinematic.Create(), SaveData.IntroSeen, skipped =>
+            {
+                SaveData.IntroSeen = true;
+                if (firstRun)
+                {
+                    StartLevel();
+                    // Smash cut into the first fight.
+                    TimeFx.Hitstop(0.09f);
+                    SideCamera.Shake(0.9f);
+                    Sfx.Boom();
+                }
+                else ShowTitle();
+            });
+        }
+
+        List<MenuEntry> TitleItems()
+        {
+            return new List<MenuEntry>
+            {
+                new MenuEntry("Play", () => { if (!SaveData.IntroSeen) PlayIntro(true); else StartLevel(); }),
+                new MenuEntry("Replay intro", () => PlayIntro(false)),
+                new MenuEntry("Training yard", () => StartTraining()),
+                new MenuEntry(() => "Toned-down scenes: " + (SaveData.TonedDown ? "ON" : "OFF"), () => SaveData.TonedDown = !SaveData.TonedDown),
+                new MenuEntry(() => "Subtitles: " + (SaveData.Subtitles ? "ON" : "OFF"), () => SaveData.Subtitles = !SaveData.Subtitles),
+            };
+        }
+
         void MakePlayer(Vector3 at)
         {
             Player = PlayerFighter.Create(at);
             Player.transform.SetParent(modeRoot, true);
+            SideCamera.SetActive(true);
             SideCamera.Retarget(Player.transform);
         }
 
         public void Restart()
         {
             if (Mode == GameMode.Level) StartLevel(Level != null ? Level.Def : Levels.Street);
-            else StartTraining();
+            else if (Mode == GameMode.Training) StartTraining();
         }
 
         // ---- spawning and events ----
@@ -171,6 +222,7 @@ namespace Taken
                 items.Add(new MenuEntry(() => "Difficulty: " + Balance.Mode, () => CycleDifficulty()));
                 items.Add(new MenuEntry("Training yard", () => StartTraining()));
             }
+            if (items.Count < 5) items.Add(new MenuEntry("Title screen", () => ShowTitle()));
             return items;
         }
 
@@ -182,12 +234,22 @@ namespace Taken
 
         public void ShowResults(string title, string info)
         {
+            var def = Level != null ? Level.Def : Levels.Street;
             var items = new List<MenuEntry>
             {
-                new MenuEntry("Play again", () => StartLevel(Level != null ? Level.Def : Levels.Street)),
-                new MenuEntry("Training yard", () => StartTraining())
+                new MenuEntry("Play again", () => StartLevel(def)),
+                new MenuEntry("Training yard", () => StartTraining()),
+                new MenuEntry("Title screen", () => ShowTitle())
             };
-            BrawlerHud.I?.OpenMenu(title, info, items);
+
+            // A story beat the first time this tier is cleared; the results come after it.
+            var beat = StoryBeats.AfterLevel(def.Index);
+            if (beat != null && !SaveData.BeatSeen(beat.Id))
+            {
+                BrawlerHud.I?.CloseMenu();
+                StoryPlayer.Play(beat, () => BrawlerHud.I?.OpenMenu(title, info, items));
+            }
+            else BrawlerHud.I?.OpenMenu(title, info, items);
         }
     }
 }

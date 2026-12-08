@@ -30,6 +30,14 @@ namespace Taken
             I.x = target.position.x;
         }
 
+        // Cut-scenes drive the camera themselves; turn the follow camera off while they play.
+        public static void SetActive(bool on)
+        {
+            if (I == null) return;
+            I.enabled = on;
+            if (on && I.Target != null) I.x = I.Target.position.x;
+        }
+
         public static void Shake(float amount)
         {
             if (I != null) I.shake = Mathf.Max(I.shake, amount);

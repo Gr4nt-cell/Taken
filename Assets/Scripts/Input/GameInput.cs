@@ -31,6 +31,8 @@ namespace Taken
     public class GameInput : MonoBehaviour
     {
         public static InputFrame F;
+        // True during cut-scenes and menus-only screens: gameplay inputs are dropped and touch controls are hidden.
+        public static bool Suppress;
         public static Scheme Active = Scheme.Keyboard;
         public static PadStyle Pad = PadStyle.Xbox;
         public static readonly List<Ptr> Pointers = new();
@@ -56,7 +58,13 @@ namespace Taken
             else if (kbActivity) Active = Scheme.Keyboard;
             else if (touchActivity) Active = Scheme.Touch;
 
-            if (Touch != null) Touch.Tick(ref f, Active == Scheme.Touch);
+            if (Suppress)
+            {
+                bool pa = f.Pause, mu = f.MenuUp, md = f.MenuDown, mc = f.MenuConfirm;
+                f = new InputFrame { Pause = pa, MenuUp = mu, MenuDown = md, MenuConfirm = mc };
+                if (Touch != null) Touch.Tick(ref f, false);
+            }
+            else if (Touch != null) Touch.Tick(ref f, Active == Scheme.Touch);
 
             f.SpecialPressed = f.SpecialHeld && !prevSpecial;
             f.SpecialReleased = !f.SpecialHeld && prevSpecial;

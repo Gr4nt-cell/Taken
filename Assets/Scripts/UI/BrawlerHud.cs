@@ -21,7 +21,8 @@ namespace Taken
         float hpW, furyW, guardW, barH, bossW, bossH;
         float comboPunch, statusTimer, flashAlpha, comboTimer, bannerTimer, bannerMax = 1f;
         int selected;
-        bool menuOpen, menuClosable, goOn;
+        bool menuOpen, menuClosable, menuPauses = true, goOn;
+        Canvas canvas;
         List<MenuEntry> items = new();
         Color statusColor = Color.white;
 
@@ -33,6 +34,7 @@ namespace Taken
             canvas.sortingOrder = 100;
             var hud = go.AddComponent<BrawlerHud>();
             I = hud;
+            hud.canvas = canvas;
             hud.Build();
             return hud;
         }
@@ -145,9 +147,10 @@ namespace Taken
 
         // ---- menus ----
 
-        public void OpenMenu(string title, string info, List<MenuEntry> list, bool closable = false)
+        public void OpenMenu(string title, string info, List<MenuEntry> list, bool closable = false, bool pauseTime = true)
         {
             items = list;
+            menuPauses = pauseTime;
             menuTitle.text = title;
             menuInfo.text = info ?? "";
             menuClosable = closable;
@@ -164,7 +167,7 @@ namespace Taken
         void SetMenuVisible(bool on)
         {
             menuOpen = on;
-            TimeFx.Paused = on;
+            TimeFx.Paused = on && menuPauses;
             menuDim.enabled = on;
             menuTitle.enabled = on;
             menuInfo.enabled = on;
@@ -228,7 +231,11 @@ namespace Taken
             var f = GameInput.F;
             var gd = GameDirector.I;
 
-            if (f.Pause && gd != null)
+            // Cut-scenes draw their own UI; the HUD steps aside and ignores pause.
+            if (canvas != null) canvas.enabled = !Cinematic.Active;
+            if (Cinematic.Active) return;
+
+            if (f.Pause && gd != null && gd.Mode != GameDirector.GameMode.Title)
             {
                 if (!menuOpen) OpenMenu("PAUSED", "", gd.PauseItems(), true);
                 else if (menuClosable) CloseMenu();
@@ -298,9 +305,11 @@ namespace Taken
                 int m = (int)(lv.Elapsed / 60f), s = (int)(lv.Elapsed % 60f);
                 topText.text = "Level " + lv.Def.Index + "   " + (lv.WaveIndex >= lv.WaveCount ? "BOSS" : "Wave " + wave + "/" + lv.WaveCount) + "   " + m + ":" + s.ToString("00");
             }
-            else topText.text = "Training   dummies: " + DummyEnemy.Mode.ToString().ToLower();
+            else if (gd != null && gd.Mode == GameDirector.GameMode.Training) topText.text = "Training   dummies: " + DummyEnemy.Mode.ToString().ToLower();
+            else topText.text = "";
 
-            hintText.text = GameInput.Active == Scheme.Touch ? "" : Hint();
+            bool inTitle = gd != null && gd.Mode == GameDirector.GameMode.Title;
+            hintText.text = GameInput.Active == Scheme.Touch || inTitle ? "" : Hint();
         }
 
         string Hint()

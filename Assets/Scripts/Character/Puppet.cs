@@ -141,6 +141,10 @@ namespace Taken
         // Uniform size multiplier (bruisers and bosses are bigger).
         public float Size = 1f;
 
+        // Attach points for cut-scene props: the lead hand and the chest.
+        public Transform Hand => elA;
+        public Transform Chest => torso;
+
         public void Face(bool right)
         {
             transform.localScale = new Vector3(right ? Size : -Size, Size, Size);
