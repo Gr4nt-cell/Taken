@@ -35,6 +35,10 @@ namespace Taken
         public virtual bool Invulnerable => false;
         public virtual bool IsAttacking => false;
         public virtual bool IsGrabbing => false;
+
+        // Lets armored enemies and bosses soak or shrug off a hit. Return true to suppress the hit reaction
+        // (damage still applies). May edit the hit, for example to turn a flinch into a stagger when poise breaks.
+        public virtual bool ModifyIncoming(ref HitInfo h) => false;
         public virtual bool CanBeGrabbed =>
             Alive && !Downed && !(Sm.Current is HeldState) && !(Sm.Current is ThrownState) && !(Sm.Current is AirState);
 
@@ -240,12 +244,18 @@ namespace Taken
             }
 
             // Clean hit.
+            bool noReaction = ModifyIncoming(ref h);
             Hp -= h.Damage;
             if (h.Attacker != null) FacingRight = to.x >= 0f;
             Puppet.Flash(Color.white, 0.12f);
 
             Stagger s = h.Stagger;
             if (!Alive && s < Stagger.Knockdown) s = Stagger.Knockdown;
+            if (noReaction && Alive)
+            {
+                OnDamaged(h);
+                return HitResult.Hit;
+            }
 
             switch (s)
             {

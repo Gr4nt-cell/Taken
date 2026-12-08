@@ -20,7 +20,7 @@ namespace Taken
     public struct InputFrame
     {
         public Vector2 Move;
-        public bool Light, Heavy, Kick, Dodge, Grab, BlockHeld;
+        public bool Light, Heavy, Kick, Dodge, Grab, BlockHeld, Drop;
         public bool SpecialPressed, SpecialHeld, SpecialReleased;
         public bool Pause, MenuUp, MenuDown, MenuConfirm;
     }
@@ -122,6 +122,7 @@ namespace Taken
                 f.Kick |= kb.lKey.wasPressedThisFrame;
                 f.Dodge |= kb.spaceKey.wasPressedThisFrame;
                 f.Grab |= kb.eKey.wasPressedThisFrame;
+                f.Drop |= kb.rKey.wasPressedThisFrame;
                 f.BlockHeld |= kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
                 f.SpecialHeld |= kb.qKey.isPressed;
                 f.Pause |= kb.escapeKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame;
@@ -151,6 +152,7 @@ namespace Taken
                 f.Dodge |= pad.buttonSouth.wasPressedThisFrame;     // A / Cross
                 f.Kick |= pad.rightShoulder.wasPressedThisFrame;    // RB / R1
                 f.Grab |= pad.leftShoulder.wasPressedThisFrame;     // LB / L1
+                f.Drop |= pad.rightStickButton.wasPressedThisFrame; // R3 / right stick click
                 f.BlockHeld |= pad.buttonEast.isPressed;            // B / Circle
                 f.SpecialHeld |= pad.rightTrigger.ReadValue() > 0.5f; // RT / R2
                 f.Pause |= pad.startButton.wasPressedThisFrame;
@@ -172,6 +174,7 @@ namespace Taken
             f.Kick = Input.GetKeyDown(KeyCode.L);
             f.Dodge = Input.GetKeyDown(KeyCode.Space);
             f.Grab = Input.GetKeyDown(KeyCode.E);
+            f.Drop = Input.GetKeyDown(KeyCode.R);
             f.BlockHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             f.SpecialHeld = Input.GetKey(KeyCode.Q);
             f.Pause = Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P);

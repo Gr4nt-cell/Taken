@@ -17,6 +17,19 @@ namespace Taken
         const float BaseDistance = 7.8f;
         const float BaseFov = 34f;
 
+        // Half the visible width at the fighting plane, so levels can lock the arena to exactly what is on screen.
+        public static float HalfWidth => I != null && I.cam != null
+            ? Mathf.Tan(BaseFov * 0.5f * Mathf.Deg2Rad) * BaseDistance * I.cam.aspect
+            : 4.2f;
+
+        // Points the camera at a new fighter (a new level or mode) and snaps to it.
+        public static void Retarget(Transform target)
+        {
+            if (I == null || target == null) return;
+            I.Target = target;
+            I.x = target.position.x;
+        }
+
         public static void Shake(float amount)
         {
             if (I != null) I.shake = Mathf.Max(I.shake, amount);
@@ -51,8 +64,10 @@ namespace Taken
             float wantAhead = f != null ? f.Dir * 1.4f : 0f;
             lookAhead = Mathf.Lerp(lookAhead, wantAhead, 1f - Mathf.Exp(-2f * dt));
 
-            float halfView = 7f;
-            float targetX = Mathf.Clamp(Target.position.x + lookAhead, Arena.XMin + halfView, Arena.XMax - halfView);
+            float halfView = HalfWidth;
+            float lo = Arena.XMin + halfView, hi = Arena.XMax - halfView;
+            float want = Target.position.x + lookAhead;
+            float targetX = lo > hi ? (Arena.XMin + Arena.XMax) * 0.5f : Mathf.Clamp(want, lo, hi);
             x = Mathf.Lerp(x, targetX, 1f - Mathf.Exp(-5f * dt));
 
             punch = Mathf.Max(0f, punch - dt * 2.5f);

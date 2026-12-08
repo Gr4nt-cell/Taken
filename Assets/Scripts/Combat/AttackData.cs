@@ -30,6 +30,7 @@ namespace Taken
         public float KnockX = 2f;
         public float Hitstop = 0.05f, Shake = 0.1f;
         public bool Heavy, Finisher, Unblockable;
+        public bool Weapon;      // uses up the held weapon's durability when it connects
         public Pose Wind, Strike, Rec = Poses.Stance;
         public AttackData NextLight, NextHeavy, NextKick;
 

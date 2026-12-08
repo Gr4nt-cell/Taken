@@ -138,9 +138,26 @@ namespace Taken
             go.GetComponent<Renderer>().sharedMaterial = m;
         }
 
+        // Uniform size multiplier (bruisers and bosses are bigger).
+        public float Size = 1f;
+
         public void Face(bool right)
         {
-            transform.localScale = new Vector3(right ? 1f : -1f, 1f, 1f);
+            transform.localScale = new Vector3(right ? Size : -Size, Size, Size);
+        }
+
+        Transform prop;
+
+        // Puts a weapon model in the lead hand, or clears it when null.
+        public void SetProp(WeaponDef def)
+        {
+            if (prop != null) Destroy(prop.gameObject);
+            prop = null;
+            if (def == null) return;
+            prop = Weapons.MakeModel(def, elA);
+            prop.localPosition = new Vector3(0f, -0.34f, 0f);
+            // Guns point along the forearm; melee weapons are held with a slight cant.
+            prop.localRotation = def.Kind == WeaponKind.Gun ? Quaternion.identity : Quaternion.Euler(0f, 0f, 0f);
         }
 
         public void Apply(Pose p)

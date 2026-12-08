@@ -51,7 +51,7 @@ namespace Taken
                 Poses.Locomotion(F.Cur, 0f, 0f, Time.time + F.GetInstanceID() * 0.1f);
                 if (Mode == DummyMode.Blocker) Pose.Lerp(F.Cur, Poses.Block, 1f, F.Cur);
 
-                var player = TrainingArena.I != null ? TrainingArena.I.Player : null;
+                var player = GameDirector.I != null ? GameDirector.I.Player : null;
                 if (player == null || !player.Alive || Mode == DummyMode.Passive)
                 {
                     if (player != null) F.Face(player.Pos.x - F.Pos.x);
@@ -100,7 +100,7 @@ namespace Taken
                 float blink = 0.5f + 0.5f * Mathf.Sin(T * 28f);
                 F.Puppet.Hold(unblockable ? Palette.Gold : Palette.Blood, 0.35f + 0.4f * blink);
 
-                var player = TrainingArena.I != null ? TrainingArena.I.Player : null;
+                var player = GameDirector.I != null ? GameDirector.I.Player : null;
                 if (player != null) F.Face(player.Pos.x - F.Pos.x);
 
                 if (T >= dur) F.Sm.Change(new StrikeState(atk));

@@ -92,7 +92,7 @@ namespace Taken
         static Sfx I;
         AudioSource[] voices;
         int next;
-        AudioClip whooshL, whooshH, hitL, hitH, hitF, block, parry, roll, charge, boom, ping, hurt, thrown;
+        AudioClip shot, whooshL, whooshH, hitL, hitH, hitF, block, parry, roll, charge, boom, ping, hurt, thrown;
 
         public static void Init()
         {
@@ -110,6 +110,7 @@ namespace Taken
                 voices[i] = gameObject.AddComponent<AudioSource>();
                 voices[i].playOnAwake = false;
             }
+            shot = AudioSynth.Impact(0.2f, 520f, 110f, 1f, 0.7f);
             whooshL = AudioSynth.Whoosh(0.16f, 0.3f, 1f);
             whooshH = AudioSynth.Whoosh(0.28f, 0.45f, 0.6f);
             hitL = AudioSynth.Impact(0.16f, 220f, 70f, 0.5f, 0.8f);
@@ -141,6 +142,7 @@ namespace Taken
 
         public static void Whoosh(bool heavy) => Play(heavy ? I?.whooshH : I?.whooshL, 0.8f);
         public static void Hit(bool heavy, bool finisher) => Play(finisher ? I?.hitF : heavy ? I?.hitH : I?.hitL, 1f);
+        public static void Shot() => Play(I?.shot, 0.9f, 0.05f);
         public static void Block() => Play(I?.block, 0.8f);
         public static void Parry() => Play(I?.parry, 1f, 0.02f);
         public static void Roll() => Play(I?.roll, 0.7f);

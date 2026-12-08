@@ -19,12 +19,62 @@ namespace Taken
         float bufferedAt;
         float lastHitAt;
         float dodgeReadyAt;
+        float gunReadyAt;
+
+        public WeaponInstance Weapon;
+        public int DamageTaken;
+        public int BestCombo;
 
         public override bool IsBlocking => Sm.Current is BlockState;
         public override float BlockAge => Sm.Current is BlockState ? Sm.Current.T : 99f;
         public override bool Invulnerable => Sm.Current is DodgeState && Sm.Current.T > 0.04f && Sm.Current.T < 0.36f;
         public override bool IsGrabbing => Sm.Current is GrabState;
         public override bool IsAttacking => Sm.Current is AttackState || Sm.Current is SpecialState;
+
+        // ---- weapons ----
+
+        public void Equip(WeaponInstance w)
+        {
+            Weapon = w;
+            Puppet.SetProp(w?.Def);
+            if (w != null)
+            {
+                Sfx.Ping();
+                BrawlerHud.I?.Status(w.Def.Name.ToUpper(), Palette.Gold);
+            }
+        }
+
+        // Throws the held weapon onto the floor where the player stands (or just discards it).
+        public void DropWeapon(bool leaveOnFloor)
+        {
+            if (Weapon == null) return;
+            if (leaveOnFloor && Weapon.Left > 0)
+                WeaponPickup.Spawn(Weapon, Pos + new Vector3(Dir * 0.5f, 0f, 0f), 0.8f);
+            Equip(null);
+        }
+
+        // Called once per connecting weapon swing or fired round.
+        void SpendWeapon()
+        {
+            if (Weapon == null) return;
+            Weapon.Left--;
+            if (Weapon.Left > 0) return;
+            string name = Weapon.Def.Name;
+            Fx.I.Burst(Pos + new Vector3(Dir * 0.8f, 1.1f, 0f), Palette.Ash, 10, 4f, 0.12f);
+            Sfx.Block();
+            BrawlerHud.I?.Status(Weapon.Def.Kind == WeaponKind.Gun ? "OUT OF AMMO" : name.ToUpper() + " BROKE", Palette.Ash);
+            Equip(null);
+        }
+
+        AttackData StartAttack(Act act)
+        {
+            if (Weapon != null)
+            {
+                if (Weapon.Def.Kind == WeaponKind.Melee) return Attacks.Next(Weapon.Def.Root, act);
+                if (act == Act.Heavy) return Weapon.Def.Whip;
+            }
+            return Attacks.Next(Attacks.Root, act);
+        }
 
         public static PlayerFighter Create(Vector3 at)
         {
@@ -75,6 +125,16 @@ namespace Taken
         {
             if (TrainingMode && Alive && !(Sm.Current is ChargeState)) Fury = Mathf.Min(100f, Fury + 4f * dt);
             if (ComboCount > 0 && Time.time - lastHitAt > 2f) ComboCount = 0;
+
+            if (Weapon == null && Alive && Sm.Current is LocoState)
+            {
+                var pk = WeaponPickup.Near(Pos);
+                if (pk != null)
+                {
+                    Equip(pk.Item);
+                    Destroy(pk.gameObject);
+                }
+            }
         }
 
         // ---- feedback hooks ----
@@ -84,6 +144,7 @@ namespace Taken
             if (r == HitResult.Hit)
             {
                 ComboCount++;
+                if (ComboCount > BestCombo) BestCombo = ComboCount;
                 lastHitAt = Time.time;
                 Fury = Mathf.Min(100f, Fury + 8f);
                 GameInput.Rumble(0.2f, h.Heavy ? 0.7f : 0.3f, h.Heavy ? 0.15f : 0.07f);
@@ -116,6 +177,7 @@ namespace Taken
         public override void OnDamaged(HitInfo h)
         {
             ComboCount = 0;
+            DamageTaken += Mathf.RoundToInt(h.Damage);
             Fury = Mathf.Min(100f, Fury + 3f);
             SideCamera.Shake(0.35f);
             GameInput.Rumble(0.6f, 0.9f, 0.2f);
@@ -126,7 +188,7 @@ namespace Taken
         public override void OnDied()
         {
             BrawlerHud.I?.Status("YOU WERE TAKEN", Palette.Blood);
-            TrainingArena.I?.RespawnPlayerSoon();
+            GameDirector.I?.OnPlayerDied();
         }
 
         // ---- states ----
@@ -149,15 +211,26 @@ namespace Taken
 
                 if (f.BlockHeld) { F.Sm.Change(new BlockState()); return; }
 
+                if (f.Drop && P.Weapon != null) { P.DropWeapon(true); }
+
                 if (P.Peek(out var act))
                 {
                     switch (act)
                     {
                         case Act.Light:
+                            if (P.Weapon != null && P.Weapon.Def.Kind == WeaponKind.Gun)
+                            {
+                                if (Time.time < P.gunReadyAt) break; // keep it buffered until the gun is ready
+                                P.Consume();
+                                F.Sm.Change(new ShootState());
+                                return;
+                            }
+                            goto case Act.Kick;
                         case Act.Heavy:
                         case Act.Kick:
                             P.Consume();
-                            F.Sm.Change(new AttackState(Attacks.Next(Attacks.Root, act)));
+                            var first = P.StartAttack(act);
+                            if (first != null) F.Sm.Change(new AttackState(first));
                             return;
                         case Act.Dodge:
                             if (Time.time >= P.dodgeReadyAt)
@@ -169,6 +242,15 @@ namespace Taken
                             break;
                         case Act.Grab:
                             P.Consume();
+                            var floor = WeaponPickup.Near(F.Pos);
+                            if (floor != null)
+                            {
+                                var held = P.Weapon;
+                                P.Equip(floor.Item);
+                                Destroy(floor.gameObject);
+                                if (held != null && held.Left > 0) WeaponPickup.Spawn(held, F.Pos + new Vector3(F.Dir * 0.5f, 0f, 0f), 0.8f);
+                                return;
+                            }
                             var target = P.FindGrabTarget();
                             F.Sm.Change(target != null ? new GrabState(target) : new WhiffState());
                             return;
@@ -237,6 +319,7 @@ namespace Taken
                     {
                         connected = true;
                         hitTime = T;
+                        if (a.Weapon) P.SpendWeapon();
                     }
                 }
 
@@ -264,6 +347,68 @@ namespace Taken
                 }
 
                 if (T >= a.Total) F.EnterNeutral();
+            }
+        }
+
+        // Fires one round. Aim assist snaps the bullet to the depth lane of the nearest enemy in front.
+        class ShootState : FState
+        {
+            static readonly Pose Aim = Pose.Make(10, 0, 92, 0, 65, 105, 18, -10, -26, -12, 0.1f, -0.05f);
+            static readonly Pose Recoil = Pose.Make(6, 0, 105, 8, 65, 105, 18, -10, -26, -12, 0.04f, -0.05f);
+            bool fired;
+            PlayerFighter P => (PlayerFighter)F;
+
+            public override void Enter()
+            {
+                var m = GameInput.F.Move;
+                if (Mathf.Abs(m.x) > 0.3f) F.Face(m.x);
+                else
+                {
+                    var n = F.NearestEnemy(7f, 1.4f);
+                    if (n != null) F.Face(n.Pos.x - F.Pos.x);
+                }
+            }
+
+            public override void Tick(float dt)
+            {
+                var def = P.Weapon != null ? P.Weapon.Def : null;
+                if (def == null) { F.EnterNeutral(); return; }
+
+                if (!fired && T >= 0.08f)
+                {
+                    fired = true;
+                    float lane = F.Pos.z;
+                    Fighter best = null;
+                    float bestD = float.MaxValue;
+                    foreach (var o in All)
+                    {
+                        if (o.Team == F.Team || !o.Alive || o.Downed) continue;
+                        float fwd = (o.Pos.x - F.Pos.x) * F.Dir;
+                        float dz = Mathf.Abs(o.Pos.z - F.Pos.z);
+                        if (fwd < 0.3f || dz > 1.0f) continue;
+                        float d = fwd + dz * 2f;
+                        if (d < bestD) { bestD = d; best = o; }
+                    }
+                    if (best != null) lane = best.Pos.z;
+
+                    Projectile.Fire(F, F.Pos.x + F.Dir * 0.85f, lane, F.Pos.y + 1.28f, F.Dir, def.Damage, def.BulletSpeed, Stagger.Flinch, Palette.Gold);
+                    Sfx.Shot();
+                    SideCamera.Shake(0.1f);
+                    GameInput.Rumble(0.1f, 0.4f, 0.06f);
+                    P.gunReadyAt = Time.time + def.Cooldown;
+                    P.SpendWeapon();
+                }
+
+                if (T < 0.08f) Pose.Lerp(Poses.Stance, Aim, Poses.EaseOut(T / 0.08f), F.Cur);
+                else Pose.Lerp(Recoil, Aim, Poses.Smooth((T - 0.08f) / 0.2f), F.Cur);
+
+                if (T >= 0.2f && P.Peek(out var act) && act == Act.Light && Time.time >= P.gunReadyAt && P.Weapon != null)
+                {
+                    P.Consume();
+                    F.Sm.Change(new ShootState());
+                    return;
+                }
+                if (T >= 0.32f) F.EnterNeutral();
             }
         }
 

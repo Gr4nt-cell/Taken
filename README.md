@@ -4,16 +4,17 @@ A gritty 2.5D side-scrolling beat 'em up for Android, built in Unity (C#, URP, I
 Marcus Hale (placeholder name) fights up a tower to get his daughter back. Tone is grim and bruising, not gory.
 All characters and story are original.
 
-## Status: Milestone 1 of 7 (player controller and combat feel)
+## Status: Milestone 2 of 7 (enemies, weapons, one finished level with a boss)
 
-This milestone is a playable **training yard**: one fighter, three punching-bag enemies, no levels yet.
-It is written without access to a Unity Editor, so it has been syntax-checked but **never run**.
+The game now boots straight into **Level 1: The Street**: four waves, a checkpoint after each, then the boss Dutch Varga.
+The M1 training yard is still there (pause menu > Training yard) for practising combat and trying every weapon.
+It is written without access to a Unity Editor, so it has been syntax-checked but **never compiled or run**.
 Expect to fix a few compile or tuning problems the first time you open it (see "First open").
 
 | # | Milestone | State |
 |---|-----------|-------|
-| 1 | Player controller and combat feel | **this branch** |
-| 2 | Enemy AI, weapons, one finished level with a boss | next |
+| 1 | Player controller and combat feel | done (branch `claude/m1-player-combat`) |
+| 2 | Enemy AI, weapons, one finished level with a boss | **this branch** |
 | 3 | Intro cinematic and story flow | |
 | 4 | Modular boss system and the first 3 tiers | |
 | 5 | Full 300-level tower, progression and balance | |
@@ -43,7 +44,8 @@ To use URP: Create > Rendering > URP Asset (with Universal Renderer), then assig
 | Kick | L | RB | R1 | KICK |
 | Dodge-roll | Space | A | Cross | DODGE |
 | Block (hold) | Shift | B | Circle | BLOCK |
-| Grab | E | LB | L1 | GRAB |
+| Grab / pick up / swap weapon | E | LB | L1 | GRAB |
+| Drop weapon | R | R3 (right stick click) | R3 | DROP (shows while armed) |
 | Special (hold, release) | Q | RT | R2 | SPECIAL |
 | Pause | Esc / P | Start | Options | II button |
 
@@ -60,7 +62,48 @@ Remapping, repositionable touch controls, settings and haptics options come in a
 - **Special:** costs 50 Fury. Hold to charge (up to about 1.4 s), release for an unblockable shockwave. Fury builds from landing hits.
 - **Feel:** hit-stop, screen shake, camera punch-ins, slow-mo finishers, rumble on pads.
 - **Enemy telegraphs:** a **red** flash is a blockable swing, a **yellow** flash is an unblockable smash, so dodge it.
-- **Dummy modes** (pause menu): Passive, Aggressive, Blocker.
+- **Dummy modes** (pause menu, training yard only): Passive, Aggressive, Blocker.
+
+## Weapons
+
+Walk over a weapon on the floor to pick it up when empty-handed. Press Grab next to one to swap. Drop discards it.
+Weapons have limited uses and break at zero. Enemies sometimes drop theirs.
+
+| Weapon | Type | Uses | Notes |
+|---|---|---|---|
+| Pipe | melee | 14 | Medium reach, solid damage |
+| Bat | melee | 12 | Slow and heavy, big stagger, wide sweep |
+| Knife | melee | 20 | Fast 4-hit chain, low stagger |
+| Pistol | gun | 12 rounds | Light fires along your lane; it nudges toward the nearest enemy lane. Out of ammo it becomes a pistol-whip |
+
+## Enemies
+
+Each has a coloured wind-up flash: **red** is blockable, **yellow** is unblockable or a grab (dodge it).
+
+| Enemy | HP | Behaviour |
+|---|---|---|
+| Thug | 70 | Jab and haymaker. Basic pressure |
+| Knife fighter | 42 | Fast, lunging slashes and a quick chain |
+| Gunman | 50 | Keeps distance, a laser line shows the shot, backs away, pistol-whips when cornered. Drops a pistol |
+| Bruiser | 230 | Armored (takes 40% less, resists flinching until poise breaks). Overhead smash, backhand and an unblockable bear hug. Parry or break poise to stagger him |
+
+At most **2 enemies attack at once** (3 from level 100, hard cap 4). The rest circle and wait.
+Enemy health and damage scale per level with a cap (2.2x and 1.8x), then by difficulty (pause menu).
+
+## Level 1: The Street
+
+Four waves, the screen locks until each is cleared, then **GO >>** appears. A checkpoint is set after every wave
+and before the boss (health is not restored between waves), so dying retries the current wave (or the boss) rather than the whole level.
+Weapons are placed along the street (pipe, bat, knife).
+
+**Boss: Dutch Varga, "The Doorman"** (520 HP).
+- Hook, cross and finisher combo (the finisher is a knockdown).
+- **Ground slam:** red ring on the floor shows the radius, jump out of it or dodge.
+- **Bull rush:** a bar shows his lane. If he hits the wall he is stunned and takes +50% damage, so step aside.
+- **Call backup:** at 60% and 30% health two thugs arrive.
+- **Enrage** at 50%: faster and harder-hitting.
+
+**Stars** (shown on the results screen): one for finishing under the time target (3:30), one for taking little damage (under 90), one for a best combo of 8 or more.
 
 ## Project layout
 
@@ -71,9 +114,12 @@ Assets/
     Core/        StateMachine, TimeFx (hit-stop, slow-mo, pause), Mats, Art, Fx, AudioSynth (procedural sound)
     Input/       GameInput (keyboard, gamepad, touch into one frame), TouchControls
     Character/   Puppet (procedural rig), Poses
-    Combat/      Fighter, PlayerFighter, DummyEnemy, AttackData (combo tree), Combat (hit resolution)
-    Game/        TrainingArena (boot and arena), SideCamera
-    UI/          BrawlerHud (bars, combo, pause menu)
+    Combat/      Fighter, PlayerFighter, DummyEnemy, AttackData (combo tree), Combat (hit resolution, attacker cap),
+                 Weapons, WeaponPickup, Projectile
+    Enemy/       EnemyDef (data-driven enemy types and attacks), EnemyFighter (AI), BossFighter (+ BossDef, Doorman)
+    Level/       LevelDef (waves, pickups, boss, star targets), LevelDirector (flow, checkpoints, scenery, results)
+    Game/        GameDirector (boot, modes, spawning), TrainingArena, SideCamera, Balance (difficulty), WorldKit
+    UI/          BrawlerHud (bars, weapon, boss bar, banners, menus)
 ```
 
 ## Build for Android
@@ -108,8 +154,26 @@ Combat feel (any input):
 - [ ] One enemy attacks at a time (attack-token) so the player is never swarmed unfairly.
 - [ ] Grab, knee, throw and thrown-enemy collisions behave. Pausing mid-hit-stop does not leave time frozen.
 
+## M2 test checklist
+
+- [ ] The game boots into Level 1 with a "LEVEL 1" banner, and the player can reach both screen edges (an M1 camera bug that blocked this was fixed).
+- [ ] Each wave locks the screen, spawns enemies from the sides, and **GO >>** appears only after the last one dies.
+- [ ] No more than 2 enemies attack at once; the others circle.
+- [ ] Every telegraph is readable: red for blockable, yellow for unblockable or grab, laser for the gun, floor ring for the slam, lane bar for the charge.
+- [ ] Bruiser armor: light hits barely flinch him, parry or heavy hits stagger him, the bear hug can be dodged.
+- [ ] Weapons: auto-pickup, swap with Grab, drop with R / R3 / DROP, break at zero, gunmen drop a pistol, the pistol shoots the lane you aim at.
+- [ ] Boss: slam ring, rush into wall causes a stun with bonus damage, backup at 60% and 30%, enrage at 50%, slow-mo on the kill.
+- [ ] Dying mid-wave retries from the last checkpoint; dying to the boss retries the boss.
+- [ ] Results show time, damage, best combo and 0 to 3 stars, and Play again and Training yard both work.
+- [ ] Pause > Training yard and Back to level both work. Touch menu taps work.
+- [ ] Frame rate near 60 with 4 enemies plus projectiles and the boss on a mid-range phone.
+
 ## Known limits (honest list)
 
+- Level 1 shows all four enemy types at once. In the shipped tower they are introduced one at a time.
+- No snipers, elites, animals or aliens yet, and no weak-point or multi-phase boss system (milestone 4 makes bosses modular).
+- No quick-swap weapon wheel or drag-to-aim yet. The checkpoint after every wave is an M2 choice and may be tightened later.
+- The bruiser bear hug cannot be struggled out of; you dodge it or take it.
 - **Not compiled or run in Unity yet.** First-open errors are likely. Please send me the console output and I will fix them.
 - Characters are a placeholder procedural rig built from primitives, with hand-authored poses and no skinned meshes or mocap.
   The spec's realistic PBR characters and animations are not in this milestone (milestones 2 and 6).

@@ -7,7 +7,7 @@ namespace Taken
     // Shown only while touch is the active scheme; hidden when a pad or keyboard is used.
     public class TouchControls : MonoBehaviour
     {
-        enum B { Light, Heavy, Kick, Dodge, Block, Special, Grab, Count }
+        enum B { Light, Heavy, Kick, Dodge, Block, Special, Grab, Drop, Count }
 
         const int None = int.MinValue;
 
@@ -57,6 +57,7 @@ namespace Taken
             Place(B.Kick, c + new Vector2(1.25f * u, -0.2f * u), u);
             Place(B.Dodge, c + new Vector2(0f, -1.45f * u), u * 0.85f);
             Place(B.Grab, c + new Vector2(1.6f * u, 1.45f * u), u * 0.7f);
+            Place(B.Drop, c + new Vector2(-1.4f * u, 2.0f * u), u * 0.6f);
             Place(B.Block, c + new Vector2(-2.7f * u, 1.0f * u), u * 0.85f);
             Place(B.Special, c + new Vector2(-2.7f * u, -1.0f * u), u * 0.85f);
 
@@ -88,7 +89,7 @@ namespace Taken
 
         void ApplyLabels()
         {
-            string[] names = { "LIGHT", "HEAVY", "KICK", "DODGE", "BLOCK", "SPECIAL", "GRAB" };
+            string[] names = { "LIGHT", "HEAVY", "KICK", "DODGE", "BLOCK", "SPECIAL", "GRAB", "DROP" };
             for (int i = 0; i < labels.Length; i++) labels[i].text = names[i];
         }
 
@@ -106,6 +107,11 @@ namespace Taken
             }
 
             var ptrs = GameInput.Pointers;
+
+            // The DROP button only exists while a weapon is in hand.
+            var pl = GameDirector.I != null ? GameDirector.I.Player : null;
+            buttons[(int)B.Drop].enabled = pl != null && pl.Weapon != null;
+            labels[(int)B.Drop].enabled = buttons[(int)B.Drop].enabled;
 
             // Release anything whose finger lifted.
             for (int i = 0; i < owner.Length; i++)
@@ -161,6 +167,7 @@ namespace Taken
             f.Kick |= Pressed(B.Kick);
             f.Dodge |= Pressed(B.Dodge);
             f.Grab |= Pressed(B.Grab);
+            f.Drop |= Pressed(B.Drop);
             f.BlockHeld |= held[(int)B.Block];
             f.SpecialHeld |= held[(int)B.Special];
 
@@ -195,6 +202,7 @@ namespace Taken
             float bestD = float.MaxValue;
             for (int i = 0; i < centers.Length; i++)
             {
+                if (!buttons[i].enabled) continue;
                 float d = (pos - centers[i]).magnitude;
                 if (d < radii[i] * 1.2f && d < bestD) { bestD = d; best = i; }
             }

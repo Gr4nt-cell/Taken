@@ -25,6 +25,9 @@ namespace Taken
         public static readonly Pose ThrowStrike = Pose.Make(28, 5, 100, 10, 105, 10, 18, -12, -25, -15, 0.3f, -0.12f);
         public static readonly Pose Held = Pose.Make(15, 12, 30, 60, 25, 60, 5, -8, -5, -8, 0, -0.1f);
         public static readonly Pose Whiff = Pose.Make(10, 0, 95, 15, 100, 15, 15, -10, -20, -15, 0.15f, -0.05f);
+        public static readonly Pose GunAim = Pose.Make(10, 0, 92, 0, 65, 105, 18, -10, -26, -12, 0.1f, -0.05f);
+        public static readonly Pose GunRecoil = Pose.Make(6, 0, 105, 8, 65, 105, 18, -10, -26, -12, 0.04f, -0.05f);
+        public static readonly Pose BothUp = Pose.Make(-15, 0, 170, 40, 170, 40, 15, -10, -20, -15, -0.08f, -0.05f);
         public static readonly Pose Telegraph = Pose.Make(-10, 0, 20, 110, 150, 40, 12, -10, -20, -15, -0.08f, -0.05f);
 
         // Idle breathing blended with a walk cycle (phase advances while moving; speed01 is 0..1).

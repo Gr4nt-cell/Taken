@@ -5,7 +5,10 @@ namespace Taken
 {
     public static class Arena
     {
-        public const float XMin = -13.5f, XMax = 13.5f, ZMin = -1.6f, ZMax = 1.6f;
+        public static float XMin = -13.5f, XMax = 13.5f;
+        public const float ZMin = -1.6f, ZMax = 1.6f;
+
+        public static void Set(float xMin, float xMax) { XMin = xMin; XMax = xMax; }
     }
 
     // Hit queries and resolution, plus the cap on simultaneous enemy attackers.
@@ -13,13 +16,25 @@ namespace Taken
     {
         public const float ParryWindow = 0.14f;
 
-        static Fighter token;
+        // How many enemies may be mid-attack at once. Late levels raise this a little, never past the cap.
+        public static int MaxAttackers = 2;
+        const int HardCap = 4;
 
-        // Only one enemy may be mid-attack at a time (the cap rises in later milestones).
+        static readonly List<Fighter> holders = new();
+
+        public static void ResetTokens() { holders.Clear(); }
+
+        // Enemies ask before they start a telegraph. Holders are dropped as soon as they stop attacking or die.
         public static bool TryToken(Fighter f)
         {
-            if (token != null && token != f && token.Alive && token.IsAttacking) return false;
-            token = f;
+            for (int i = holders.Count - 1; i >= 0; i--)
+            {
+                var h = holders[i];
+                if (h == null || !h.Alive || (h != f && !h.IsAttacking)) holders.RemoveAt(i);
+            }
+            if (holders.Contains(f)) return true;
+            if (holders.Count >= Mathf.Min(MaxAttackers, HardCap)) return false;
+            holders.Add(f);
             return true;
         }
 
