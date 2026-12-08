@@ -30,7 +30,8 @@ namespace Taken
             Score(def);
             Sounds(def, scene);
             def.Video = Resources.Load<UnityEngine.Video.VideoClip>("Cinematics/Intro");
-            def.Cards.Add(new CineCard { T0 = 83.2f, T1 = Length, Big = "TAKEN", Small = "FIND HER", Logo = true });
+            if (def.Video != null) VideoSubtitles(def);   // the shipped 70-second clip has its own title card, fades and sound
+            else def.Cards.Add(new CineCard { T0 = 83.2f, T1 = Length, Big = "TAKEN", Small = "FIND HER", Logo = true });
             def.Fade = Fade;
             return def;
         }
@@ -117,6 +118,24 @@ namespace Taken
             Line(d, 62.4f, 64.2f, Cast.Father, "Mia—", "intro_13", null);
             Line(d, 72.0f, 76.0f, Cast.Father, "Claire... I'm here. I'm here.", "intro_14", null);
             Line(d, 78.6f, 81.8f, Cast.Father, "I'll find her. Whatever it takes.", "intro_15", null);
+        }
+
+        // Subtitle times for the pre-rendered clip (Assets/Resources/Cinematics/Intro.mp4, seven 10 s scenes joined).
+        // Taken from a speech transcript of the clip. Who says a line is a best guess: fix the names if a speaker is wrong.
+        static void VideoSubtitles(CinematicDef d)
+        {
+            d.Subs.Clear();
+            d.Cards.Clear();
+            d.Cues.Clear();
+            d.Sub(1.7f, 4.0f, Cast.Daughter, "Look what I made for us.");
+            d.Sub(4.9f, 6.4f, Cast.Mother, "That's beautiful, sweetie.");
+            d.Sub(6.8f, 8.3f, Cast.Daughter, "Look at us all together.");
+            d.Sub(16.7f, 17.7f, Cast.Mother, "Marcus?");
+            d.Sub(33.4f, 34.7f, Cast.Father, "Claire, no!");
+            d.Sub(42.0f, 42.9f, Cast.Daughter, "Daddy!");
+            d.Sub(43.6f, 44.2f, Cast.Father, "Mia!");
+            d.Sub(44.7f, 45.6f, Cast.Daughter, "Daddy!");
+            d.Sub(54.4f, 58.3f, Cast.Father, "I'll find her, whatever it takes.");
         }
 
         static void Line(CinematicDef d, float t0, float t1, string who, string text, string voiceId, string synth)

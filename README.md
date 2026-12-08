@@ -172,8 +172,11 @@ The score is synthesized (piano that curdles into heartbeat and percussion, sile
 - **Subtitles (title screen toggle):** on by default. Speaker names are in gold.
 - **Voice acting:** the project ships subtitles only. Drop recorded clips into `Assets/Resources/Voice/` named `intro_01` to `intro_15`,
   `story1_claire` and `story1_mia` and they play automatically; "Daddy!" uses a synthesized stand-in cry until a clip exists.
-- **Pre-rendered video:** if a clip exists at `Assets/Resources/Cinematics/Intro` (for example one generated from `docs/INTRO_VIDEO_PROMPT.md`),
-  the player plays it through a VideoPlayer instead of the live scene. The subtitle times in `IntroCinematic.Subtitles` then need matching to your clip.
+- **Pre-rendered video:** the project ships your seven generated scenes joined into one 70-second clip at `Assets/Resources/Cinematics/Intro.mp4`
+  (720p H.264, 24 fps). When that file exists the game plays it through a VideoPlayer instead of the live scene; delete it to get the live version back.
+  The clip carries its own picture, sound and TAKEN title card. Subtitles for it are in `IntroCinematic.VideoSubtitles` (times from a speech transcript;
+  the speaker names are best guesses). The Gemini sparkle mark in the corner is baked into the clip: regenerate or crop it before release.
+
 - **Names are placeholders** (Marcus, Claire, Mia, Rex): change them in `Cast` in `IntroCinematic.cs`.
 
 **Story beats** between tiers are `StoryBeat` data (`Story/StoryPlayer.cs`): panels with a caption, a quoted line, a motif (tower emblem, voice,
