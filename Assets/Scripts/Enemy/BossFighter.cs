@@ -14,7 +14,7 @@ namespace Taken
         public bool Enraged => BossDef != null && (BossDef.Major ? Phase >= BossDef.Phases - 1 : enrageFlag);
         public bool ShieldUp { get; private set; }
         public float ShieldFrac => ShieldUp && BossDef != null ? Mathf.Clamp01(shield / BossDef.ShieldHp) : -1f;
-        public bool Protected => BossDef != null && BossDef.Unique == BossUnique.Bodyguards && guardsAlive > 0;
+        public bool Protected => BossDef != null && BossDef.HasU(BossUnique.Bodyguards) && guardsAlive > 0;
         public bool Overclocked { get; private set; }
 
         bool enrageFlag, summonDue, hidden, ventPending;
@@ -41,7 +41,7 @@ namespace Taken
         void Begin()
         {
             Looks.Decorate(this, BossDef);
-            if (BossDef.Unique == BossUnique.Bodyguards) SpawnGuards(0);
+            if (BossDef.HasU(BossUnique.Bodyguards)) SpawnGuards(0);
         }
 
         // ---- per-frame rules: phases, passives, unique mechanics ----
@@ -82,12 +82,13 @@ namespace Taken
                 RaiseShield();
             }
 
-            if (BossDef.Unique == BossUnique.Bodyguards)
+            if (BossDef.HasU(BossUnique.Bodyguards) || BossDef.HasU(BossUnique.Decoys))
             {
                 guardCheck -= dt;
                 if (guardCheck <= 0f) { guardCheck = 0.3f; CountGuards(); }
             }
-            if (BossDef.Unique == BossUnique.Overclock && Phase >= 1) TickOverclock(dt);
+            if (BossDef.HasU(BossUnique.Overclock) && Phase >= 1) TickOverclock(dt);
+            if (BossDef.HasU(BossUnique.Stormfront) && Phase >= 1) TickStorm(dt);
 
             if (Enraged) Puppet.Hold(Palette.Blood, 0.12f);
             if (Protected) Puppet.Hold(Palette.Wraith, 0.18f);
@@ -101,6 +102,36 @@ namespace Taken
                     shieldRing.color = c;
                 }
             }
+        }
+
+        // ---- stormfront: the floor itself attacks. Zones are marked first, then burn. ----
+
+        float stormAt;
+
+        void TickStorm(float dt)
+        {
+            if (Time.time < stormAt || Sm.Current is PhaseShiftState) return;
+            stormAt = Time.time + (Phase >= 2 ? 3.2f : 5f);
+            var t = Target;
+            if (t == null) return;
+            var kind = Tiers.For(BossDef.Level).Hazard;
+            int n = Phase >= 2 ? 2 : 1;
+            for (int i = 0; i < n; i++)
+                HazardZone.Spawn(new Vector3(t.Pos.x + Random.Range(-2.2f, 2.2f) * i, 0f, Mathf.Clamp(t.Pos.z + Random.Range(-0.8f, 0.8f) * i, Arena.ZMin, Arena.ZMax)),
+                    1.4f, kind, 1.0f, 4.5f, 7f * DamageScale);
+        }
+
+        // ---- siphon: landed hits heal the boss. Blocked and parried hits do not. ----
+
+        bool siphonTold;
+
+        public override void OnHitLanded(Fighter target, HitInfo h, HitResult r)
+        {
+            base.OnHitLanded(target, h, r);
+            if (BossDef == null || !BossDef.HasU(BossUnique.Siphon) || r != HitResult.Hit || h.Damage <= 0f) return;
+            Hp = Mathf.Min(MaxHp, Hp + h.Damage * 1.2f);
+            Puppet.Flash(new Color(0.3f, 1f, 0.5f), 0.2f);
+            if (!siphonTold) { siphonTold = true; BrawlerHud.I?.Status("IT HEALS WHEN IT HITS: BLOCK", new Color(0.3f, 1f, 0.5f)); }
         }
 
         // ---- shield ----
@@ -136,6 +167,7 @@ namespace Taken
         {
             if (BossDef.Guards == null || BossDef.Guards.Length == 0) return;
             var g = BossDef.Guards[Mathf.Min(phase, BossDef.Guards.Length - 1)];
+            if (g.Length == 0) return;
             for (int i = 0; i < g.Length; i++)
             {
                 float x = (i % 2 == 0) ? Arena.XMin + 0.5f : Arena.XMax - 0.5f;
@@ -143,7 +175,8 @@ namespace Taken
             }
             guardsAlive = g.Length;
             guardCheck = 0.4f;
-            BrawlerHud.I?.Status("PROTECTED: DEFEAT THE GUARDS", Palette.Wraith);
+            if (BossDef.HasU(BossUnique.Bodyguards)) BrawlerHud.I?.Status("PROTECTED: DEFEAT THE GUARDS", Palette.Wraith);
+            else BrawlerHud.I?.Status("ECHOES: THE REAL ONE IS THE BIG ONE", Palette.Wraith);
         }
 
         void CountGuards()
@@ -239,7 +272,8 @@ namespace Taken
                 if (Time.time > protectMsgAt)
                 {
                     protectMsgAt = Time.time + 2.5f;
-                    BrawlerHud.I?.Status("PROTECTED: DEFEAT THE GUARDS", Palette.Wraith);
+                    if (BossDef.HasU(BossUnique.Bodyguards)) BrawlerHud.I?.Status("PROTECTED: DEFEAT THE GUARDS", Palette.Wraith);
+            else BrawlerHud.I?.Status("ECHOES: THE REAL ONE IS THE BIG ONE", Palette.Wraith);
                 }
                 return true;
             }
@@ -288,13 +322,13 @@ namespace Taken
         // What the banner says when a major changes phase.
         string PhaseLine()
         {
-            switch (BossDef.Unique)
-            {
-                case BossUnique.Bodyguards: return Phase == 1 ? "He calls in more muscle." : "He stops holding back.";
-                case BossUnique.Crossfire: return Phase == 1 ? "Stay in the safe lanes." : "No more warnings.";
-                case BossUnique.Overclock: return Phase == 1 ? "The machine runs hot." : "Full output.";
-                default: return Phase == 1 ? "It changes tactics." : "It is done playing.";
-            }
+            if (BossDef.HasU(BossUnique.Bodyguards)) return Phase == 1 ? "He calls in more muscle." : "He stops holding back.";
+            if (BossDef.HasU(BossUnique.Crossfire)) return Phase == 1 ? "Stay in the safe lanes." : "No more warnings.";
+            if (BossDef.HasU(BossUnique.Overclock)) return Phase == 1 ? "The machine runs hot." : "Full output.";
+            if (BossDef.HasU(BossUnique.Stormfront)) return Phase == 1 ? "The floor is not safe." : "The whole room turns on you.";
+            if (BossDef.HasU(BossUnique.Decoys)) return Phase == 1 ? "Which one is real?" : "Too many of them.";
+            if (BossDef.HasU(BossUnique.Siphon)) return Phase == 1 ? "Every hit feeds it. Block." : "It is feeding.";
+            return Phase == 1 ? "It changes tactics." : "It is done playing.";
         }
 
         // A lane strip on the floor, for attacks that fire along a depth lane.
@@ -373,7 +407,7 @@ namespace Taken
                 F.Puppet.Hold(Palette.Blood, 0.4f);
                 if (T < 1.4f) return;
 
-                if (B.BossDef.Unique == BossUnique.Bodyguards) B.SpawnGuards(B.Phase);
+                if (B.BossDef.HasU(BossUnique.Bodyguards) || B.BossDef.HasU(BossUnique.Decoys)) B.SpawnGuards(B.Phase);
                 if (B.BossDef.Has(BossMech.Summon))
                     foreach (var a in B.Def.Attacks) if (a.Special == EnemySpecial.Summon && a.MinPhase == B.Phase) B.summonDue = true;
                 B.EndAttack();

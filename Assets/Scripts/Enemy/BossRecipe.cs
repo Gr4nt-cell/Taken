@@ -19,7 +19,8 @@ namespace Taken
     public enum AttackSet { Brawler, Blades, Heavy, Gunner, Claws }
 
     // Unique mechanics of the major bosses.
-    public enum BossUnique { None, Bodyguards, Crossfire, Overclock }
+    [Flags]
+    public enum BossUnique { None = 0, Bodyguards = 1, Crossfire = 2, Overclock = 4, Stormfront = 8, Decoys = 16, Siphon = 32 }
 
     public class BossDef
     {
@@ -45,7 +46,8 @@ namespace Taken
 
         public bool Major => Phases > 1;
         public bool Has(BossMech m) => (Mechs & m) != 0;
-        public string Key => Archetype + ":" + (int)Mechs + ":" + Unique;
+        public bool HasU(BossUnique u) => (Unique & u) != 0;
+        public string Key => Archetype + ":" + (int)Mechs + ":" + (int)Unique;
 
         public int MechCount
         {
@@ -114,7 +116,7 @@ namespace Taken
         {
             if (level <= 9) return Ramp[level];
 
-            int n = level < 14 ? 1 : level < 20 ? 2 : (level % 3 == 0 ? 3 : 2);
+            int n = level < 14 ? 1 : level < 20 ? 2 : level < 31 ? (level % 3 == 0 ? 3 : 2) : level < 101 ? (level % 2 == 0 ? 3 : 2) : level < 201 ? (level % 4 == 0 ? 2 : 3) : 3;
             var picks = new List<BossMech>(AllMechs);
             BossMech m = BossMech.None;
             for (int i = 0; i < n; i++)
@@ -132,7 +134,7 @@ namespace Taken
             var p = new List<BossBody> { BossBody.Human, BossBody.Beast };
             if (tier >= 1) p.Add(BossBody.Hybrid);
             if (tier >= 2) p.Add(BossBody.Mech);
-            if (tier >= 3) p.Add(BossBody.Alien); // the reveal comes midway up the tower, not before
+            if (tier >= 15) { p.Add(BossBody.Alien); p.Add(BossBody.Alien); } // the reveal comes midway up the tower (tier 15), not before
             return p;
         }
 
@@ -175,10 +177,9 @@ namespace Taken
             }
             else
             {
-                // Later tiers (milestone 5) get authored majors; until then a generated one keeps the tower playable.
-                var u = n == 1 ? BossUnique.Bodyguards : n == 2 ? BossUnique.Crossfire : BossUnique.Overclock;
-                var pool = ArchetypePool(level);
-                def = Build(level, pool[rng.Next(pool.Count)], MechsFor(level + 1, rng) | BossMech.Slam, u, rng);
+                var m = Authored[level / 10 - 1];
+                def = Build(level, m.Body, m.Mechs, m.Unique, rng, m.Set, m.Look);
+                def.Name = m.Name; def.Title = m.Title; def.Intro = m.Intro;
             }
 
             def.Body.Name = def.Name;
@@ -186,18 +187,111 @@ namespace Taken
             def.Body.Hp *= 2.4f;
             def.SummonAt = Array.Empty<float>();
             def.EnrageAt = 0f;
-            if (def.Unique == BossUnique.Bodyguards)
+            if (def.HasU(BossUnique.Bodyguards))
             {
-                def.Guards = new[]
+                def.Guards = level <= 30 ? new[]
                 {
                     new[] { Enemies.Thug, Enemies.Thug },
                     new[] { Enemies.Knife, Enemies.Thug },
                     new[] { Enemies.Bruiser }
-                };
+                } : GuardSet(level);
+            }
+            else if (def.HasU(BossUnique.Decoys))
+            {
+                var echo = Echo(def.Body);
+                def.Guards = new[] { new EnemyDef[0], new[] { echo, echo }, new[] { echo, echo, echo } };
             }
             // A major introduces its mechanics one per phase: the first is live at once, the rest unlock later.
             Attacks.Build(def, true);
             return def;
+        }
+
+        // ---- authored majors (levels 40 to 300; 10, 20 and 30 are above) ----
+
+        struct MajorRow
+        {
+            public string Name, Title, Intro;
+            public BossBody Body; public AttackSet Set; public BossMech Mechs; public BossUnique Unique; public BossLook Look;
+        }
+
+        const BossMech Sl = BossMech.Slam, Ch = BossMech.Charge, Su = BossMech.Summon, Ba = BossMech.Barrage, Cl = BossMech.Cloak, Sh = BossMech.Shield;
+        const BossUnique Bg = BossUnique.Bodyguards, Cf = BossUnique.Crossfire, Oc = BossUnique.Overclock, St = BossUnique.Stormfront, Dc = BossUnique.Decoys, Sp = BossUnique.Siphon;
+
+        static MajorRow M(string name, string title, string intro, BossBody b, AttackSet set, BossMech m, BossUnique u, BossLook look)
+            => new MajorRow { Name = name, Title = title, Intro = intro, Body = b, Set = set, Mechs = m, Unique = u, Look = look };
+
+        // Index = level / 10 - 1. Entries 0 to 2 are placeholders: those three majors are built in Major() above.
+        static readonly MajorRow[] Authored =
+        {
+            default, default, default,
+            M("MADAME CASTILE", "THE COLLECTOR", "Debts are collected in full.", BossBody.Human, AttackSet.Blades, Ch | Cl, Sp, BossLook.Plain),
+            M("BRAM OKORO", "THE SIGNALMAN", "The line runs where I say.", BossBody.Human, AttackSet.Gunner, Ba | Sh, St, BossLook.Rust),
+            M("MOTHER GNASH", "QUEEN OF THE SEWERS", "Mine are everywhere.", BossBody.Beast, AttackSet.Claws, Su | Ch, Dc, BossLook.Bone),
+            M("JOSS PIKE", "THE CAPTAIN", "The market closes when I say.", BossBody.Human, AttackSet.Brawler, Sl | Su, Bg, BossLook.Neon),
+            M("WREN LINDQVIST", "THE GARDENER", "Everything that grows here is mine.", BossBody.Hybrid, AttackSet.Blades, Cl | Ba, St, BossLook.Chrome),
+            M("UNIT 90 HAULER", "THE DOCKMASTER", "Nothing leaves without my stamp.", BossBody.Mech, AttackSet.Heavy, Sl | Ch | Su, Oc, BossLook.Rust),
+            M("ISIDORE HAAS", "THE HOST", "Welcome. Stay as long as you can.", BossBody.Human, AttackSet.Gunner, Ba | Cl | Sh, Cf, BossLook.Neon),
+            M("BLACK MAW", "THE FREIGHT BARON", "Everything moves through me.", BossBody.Beast, AttackSet.Claws, Ch | Sl, Sp, BossLook.Rust),
+            M("MARA VANCE", "THE CHEMIST", "I know what is in your blood.", BossBody.Hybrid, AttackSet.Blades, Sh | Su, Dc, BossLook.Chrome),
+            M("OLD BRINDLE", "THE DROWNED", "The water keeps what it takes.", BossBody.Beast, AttackSet.Claws, Su | Cl, St, BossLook.Bone),
+            M("TOBIAS STRAND", "THE HOUSE", "The house always wins.", BossBody.Human, AttackSet.Gunner, Ba | Su, Bg, BossLook.Plain),
+            M("THE TREASURER", "KEEPER OF THE VAULT", "Your daughter was the price. The buyer pays well.", BossBody.Hybrid, AttackSet.Heavy, Sl | Sh | Ba, Cf, BossLook.Chrome),
+            M("THE HANDLER", "FIRST CONTACT", "You were never meant to see us.", BossBody.Alien, AttackSet.Claws, Ch | Su, Dc, BossLook.Chitin),
+            M("THE GROWER", "KEEPER OF THE GREENHOUSE", "Everything here is cultivated.", BossBody.Alien, AttackSet.Blades, Cl | Sl, St, BossLook.Chitin),
+            M("HONOUR GUARD PRIME", "FIRST BLADE", "Few reach me. None leave.", BossBody.Alien, AttackSet.Blades, Ch | Ba | Sh, Sp, BossLook.Neon),
+            M("WARDEN ALPHA", "THE WALL", "Nothing passes the wall.", BossBody.Alien, AttackSet.Heavy, Sl | Sh | Su, Bg, BossLook.Bone),
+            M("THE QUIET ONE", "THE SILENCE", "...", BossBody.Alien, AttackSet.Claws, Cl | Ba | Ch, Cf, BossLook.Neon),
+            M("CHIEF RESEARCHER", "THE SURGEON", "You will make a fine specimen.", BossBody.Hybrid, AttackSet.Gunner, Ba | Sh | Su, St, BossLook.Chrome),
+            M("THE BREEDER", "MOTHER OF THE HATCHERY", "There are always more.", BossBody.Alien, AttackSet.Claws, Su | Sl | Ch, Dc, BossLook.Chitin),
+            M("UNIT 230 WARDEN", "THE LINE WARDEN", "The line holds.", BossBody.Mech, AttackSet.Heavy, Sl | Ba | Sh, Oc, BossLook.Chrome),
+            M("THE NEST KEEPER", "THE SWARM", "We are many.", BossBody.Alien, AttackSet.Heavy, Sl | Su | Cl, Sp, BossLook.Bone),
+            M("UNIT 250 SENTRY", "CORE GUARD", "Core integrity is not negotiable.", BossBody.Mech, AttackSet.Gunner, Ba | Ch | Sh, Cf, BossLook.Neon),
+            M("ODELL ROURKE", "THE EXECUTIVE", "I was paid to stop you at the door.", BossBody.Human, AttackSet.Blades, Cl | Ch | Su, Bg, BossLook.Plain),
+            M("SABLE MOREAU", "THE BRIDGE KEEPER", "Nothing crosses without a toll.", BossBody.Hybrid, AttackSet.Heavy, Ch | Sl | Ba, St, BossLook.Rust),
+            M("CATO BRANDT", "THE CHAIRMAN", "Sit. The meeting is not over.", BossBody.Human, AttackSet.Gunner, Ba | Sh | Cl, Dc, BossLook.Chrome),
+            M("VOR-SHEK", "THE ENVOY", "Our arrangement ends tonight.", BossBody.Alien, AttackSet.Blades, Cl | Su | Ba, Sp, BossLook.Neon),
+            M("THE LEADER", "WHO ORDERED IT", "You climbed for a child. I climbed for a world.", BossBody.Hybrid, AttackSet.Blades, Sl | Ba | Cl, Oc | Sp | St, BossLook.Neon),
+        };
+
+        static EnemyDef MinionFor(int level)
+        {
+            if (level < 11) return Enemies.Thug;
+            if (level < 21) return Enemies.Knife;
+            if (level < 41) return Enemies.Riot;
+            if (level < 151) return level % 2 == 0 ? Enemies.ByKind(EnemyKind.Enforcer) : Enemies.ByKind(EnemyKind.Dog);
+            return level % 2 == 0 ? Enemies.ByKind(EnemyKind.Crawler) : Enemies.ByKind(EnemyKind.Blade);
+        }
+
+        // Escorts of the Bodyguards unique in tier 4 and beyond: light, middle and heavy escorts for phases 1 to 3.
+        static EnemyDef[][] GuardSet(int level)
+        {
+            if (level < 151)
+                return new[]
+                {
+                    new[] { Enemies.ByKind(EnemyKind.Enforcer), Enemies.Riot },
+                    new[] { Enemies.ByKind(EnemyKind.Enforcer), Enemies.Gunman, Enemies.Gunman },
+                    new[] { Enemies.Bruiser, Enemies.ByKind(EnemyKind.Enforcer) }
+                };
+            return new[]
+            {
+                new[] { Enemies.ByKind(EnemyKind.Blade), Enemies.ByKind(EnemyKind.Crawler), Enemies.ByKind(EnemyKind.Crawler) },
+                new[] { Enemies.ByKind(EnemyKind.Blade), Enemies.ByKind(EnemyKind.Spitter) },
+                new[] { Enemies.ByKind(EnemyKind.AlienBrute) }
+            };
+        }
+
+        // A weak copy of the boss for the Decoys unique: looks the same, hits like an ordinary enemy.
+        static EnemyDef Echo(EnemyDef b)
+        {
+            var e = new EnemyDef
+            {
+                Name = b.Name + " (echo)", Kind = b.Kind, Look = b.Look, Hp = 70f, Speed = b.Speed * 1.1f, Size = b.Size * 0.85f, Radius = b.Radius * 0.8f,
+                Standoff = b.Standoff, Gap = new Vector2(0.9f, 1.8f), Skin = b.Skin, Cloth = b.Cloth, Pants = b.Pants, Accent = b.Accent, Held = b.Held
+            };
+            foreach (var a in b.Attacks)
+                if (a.Special == EnemySpecial.None && a.Weight > 0f && a.MinPhase == 0 && !a.Grab) { e.Attacks.Add(a); break; }
+            if (e.Attacks.Count == 0) e.Attacks.Add(b.Attacks[0]);
+            return e;
         }
 
         static BossDef Build(int level, BossBody arch, BossMech mechs, BossUnique unique, System.Random rng,
@@ -208,7 +302,7 @@ namespace Taken
             var def = new BossDef
             {
                 Level = level, Archetype = arch, Set = set, Mechs = mechs, Look = look, Unique = unique,
-                Minion = level < 11 ? Enemies.Thug : level < 21 ? Enemies.Knife : Enemies.Riot
+                Minion = MinionFor(level), MinionsPerSummon = 2 + level / 110
             };
 
             Names.Fill(def, rng);
@@ -336,9 +430,11 @@ namespace Taken
     // Names, titles, intro lines and palettes. All characters here are original placeholders.
     static class Names
     {
-        static readonly string[] First = { "Rook", "Ines", "Marlow", "Cato", "Bram", "Sable", "Tobias", "Wren", "Isidore", "Mara", "Joss", "Odell" };
-        static readonly string[] Last = { "Kessel", "Drummond", "Pike", "Okoro", "Lindqvist", "Brandt", "Moreau", "Haas", "Vance", "Strand", "Castile", "Rourke" };
-        static readonly string[] BeastNames = { "OLD BRINDLE", "GRAVEL", "MONGREL KING", "MOTHER GNASH", "SCRAPPER", "BLACK MAW" };
+        static readonly string[] First = { "Rook", "Ines", "Marlow", "Cato", "Bram", "Sable", "Tobias", "Wren", "Isidore", "Mara", "Joss", "Odell", "Ilse", "Teodor", "Nadia", "Hollis", "Perrin", "Corvin", "Delphine", "Anselm", "Greta", "Lazar", "Maren", "Quill" };
+        static readonly string[] Last = { "Kessel", "Drummond", "Pike", "Okoro", "Lindqvist", "Brandt", "Moreau", "Haas", "Vance", "Strand", "Castile", "Rourke", "Falk", "Varga", "Soto", "Ashby", "Renner", "Dacosta", "Holm", "Ivers", "Kowal", "Lund", "Marsh", "Nkemelu" };
+        static readonly string[] BeastNames = { "GRAVEL", "MONGREL KING", "SCRAPPER", "RAZORBACK", "SCARHIDE", "IRON JAW", "DUSTMAW", "HOLLOW EYE" };
+        static readonly string[] BeastTag = { "THE FIRST", "OF THE PIT", "THE LAME", "THE LOUD", "THE OLD", "THE HUNGRY", "THE LEAN", "THE PALE" };
+        static readonly string[] Syl = { "VOR", "SHEK", "ULL", "TAZ", "KRIN", "OSS", "VEH", "DRAAL", "ZIR", "MUUN", "THEK", "AUR" };
         static readonly string[] MechTag = { "LOADER", "WARDEN", "HAULER", "SENTRY", "BREAKER", "STEVEDORE" };
 
         static readonly Dictionary<AttackSet, string[]> Titles = new()
@@ -365,7 +461,8 @@ namespace Taken
         {
             switch (d.Archetype)
             {
-                case BossBody.Beast: d.Name = BeastNames[rng.Next(BeastNames.Length)]; break;
+                case BossBody.Beast: d.Name = BeastNames[rng.Next(BeastNames.Length)] + " " + BeastTag[rng.Next(BeastTag.Length)]; break;
+                case BossBody.Alien: d.Name = Syl[rng.Next(Syl.Length)] + "-" + Syl[rng.Next(Syl.Length)] + (rng.Next(3) == 0 ? "-" + Syl[rng.Next(Syl.Length)] : ""); break;
                 case BossBody.Mech: d.Name = "UNIT " + (10 + rng.Next(90)) + " " + MechTag[rng.Next(MechTag.Length)]; break;
                 default: d.Name = (First[rng.Next(First.Length)] + " " + Last[rng.Next(Last.Length)]).ToUpper(); break;
             }
@@ -433,7 +530,7 @@ namespace Taken
                 order++;
             }
 
-            if (def.Unique == BossUnique.Crossfire)
+            if (def.HasU(BossUnique.Crossfire))
             {
                 list.Add(new EnemyAttack
                 {

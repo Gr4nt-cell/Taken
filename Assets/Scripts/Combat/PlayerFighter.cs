@@ -36,6 +36,7 @@ namespace Taken
         public void Equip(WeaponInstance w)
         {
             Weapon = w;
+            if (w != null) Progress.RecordWeapon(w.Def.Name);
             Puppet.SetProp(w?.Def);
             if (w != null)
             {
@@ -82,8 +83,8 @@ namespace Taken
             go.transform.position = at;
             var p = go.AddComponent<PlayerFighter>();
             p.Team = 0;
-            p.MaxHp = 120f;
-            p.Build(new Color(0.72f, 0.55f, 0.42f), new Color(0.16f, 0.18f, 0.22f), new Color(0.12f, 0.13f, 0.16f), new Color(0.55f, 0.2f, 0.12f));
+            p.MaxHp = 120f * Progress.HpMul;
+            p.Build(new Color(0.72f, 0.55f, 0.42f), Progress.OutfitColor(Progress.Outfit), new Color(0.12f, 0.13f, 0.16f), new Color(0.55f, 0.2f, 0.12f));
             return p;
         }
 
@@ -121,8 +122,39 @@ namespace Taken
 
         void Consume() { buffered = Act.None; }
 
+        public override float IncomingMul => Progress.ArmorMul;
+
+        // Supplies bought in the armory are used on the way into a level.
+        bool medkit;
+        float furyBoost = 1f;
+
+        public void UseSupplies()
+        {
+            medkit = Progress.TakeSupply("medkit");
+            if (Progress.TakeSupply("adrenaline")) { furyBoost = 1.5f; Fury = 100f; }
+            else furyBoost = 1f;
+            if (medkit || furyBoost > 1f) BrawlerHud.I?.Status((medkit ? "MEDKIT READY" : "") + (medkit && furyBoost > 1f ? "  " : "") + (furyBoost > 1f ? "ADRENALINE" : ""), Palette.Gold);
+        }
+        float lastHurtAt;
+
+        public override float AttackMul(AttackData a)
+        {
+            float m = Progress.MeleeMul;
+            if (a.Heavy) m *= Progress.HeavyMul;
+            if (a.Weapon && Weapon != null) m *= Progress.WeaponDamageMul(Weapon.Def);
+            return m;
+        }
+
         protected override void OnTick(float dt)
         {
+            if (medkit && Alive && Hp < MaxHp * 0.25f)
+            {
+                medkit = false;
+                Hp = Mathf.Min(MaxHp, Hp + MaxHp * 0.5f);
+                BrawlerHud.I?.Status("MEDKIT USED", Palette.Gold);
+                Sfx.Ping();
+            }
+            if (Alive && Progress.RegenPerSecond > 0f && Time.time - lastHurtAt > 4f && Hp < MaxHp) Hp = Mathf.Min(MaxHp, Hp + Progress.RegenPerSecond * dt);
             if (TrainingMode && Alive && !(Sm.Current is ChargeState)) Fury = Mathf.Min(100f, Fury + 4f * dt);
             if (ComboCount > 0 && Time.time - lastHitAt > 2f) ComboCount = 0;
 
@@ -146,7 +178,7 @@ namespace Taken
                 ComboCount++;
                 if (ComboCount > BestCombo) BestCombo = ComboCount;
                 lastHitAt = Time.time;
-                Fury = Mathf.Min(100f, Fury + 8f);
+                Fury = Mathf.Min(100f, Fury + 8f * Progress.FuryMul * furyBoost);
                 GameInput.Rumble(0.2f, h.Heavy ? 0.7f : 0.3f, h.Heavy ? 0.15f : 0.07f);
                 BrawlerHud.I?.Combo(ComboCount);
                 if (!target.Alive) BrawlerHud.I?.Status("KO", Palette.Ember);
@@ -159,7 +191,7 @@ namespace Taken
 
         public override void OnParried(HitInfo h)
         {
-            Fury = Mathf.Min(100f, Fury + 15f);
+            Fury = Mathf.Min(100f, Fury + 15f * Progress.FuryMul * furyBoost);
             GameInput.Rumble(0.4f, 0.4f, 0.12f);
             BrawlerHud.I?.Status("PERFECT BLOCK", Palette.Gold);
         }
@@ -177,8 +209,9 @@ namespace Taken
         public override void OnDamaged(HitInfo h)
         {
             ComboCount = 0;
+            lastHurtAt = Time.time;
             DamageTaken += Mathf.RoundToInt(h.Damage);
-            Fury = Mathf.Min(100f, Fury + 3f);
+            Fury = Mathf.Min(100f, Fury + 3f * Progress.FuryMul * furyBoost);
             SideCamera.Shake(0.35f);
             GameInput.Rumble(0.6f, 0.9f, 0.2f);
             BrawlerHud.I?.HurtFlash();
@@ -391,11 +424,15 @@ namespace Taken
                     }
                     if (best != null) lane = best.Pos.z;
 
-                    Projectile.Fire(F, F.Pos.x + F.Dir * 0.85f, lane, F.Pos.y + 1.28f, F.Dir, def.Damage, def.BulletSpeed, Stagger.Flinch, Palette.Gold);
+                    for (int pel = 0; pel < def.Pellets; pel++)
+                    {
+                        float offset = def.Pellets == 1 ? 0f : (pel - (def.Pellets - 1) * 0.5f) * 0.6f;
+                        Projectile.Fire(F, F.Pos.x + F.Dir * 0.85f, Mathf.Clamp(lane + offset, Arena.ZMin, Arena.ZMax), F.Pos.y + 1.28f, F.Dir, def.Damage * Progress.GunMul * Progress.WeaponDamageMul(def), def.BulletSpeed, def.Impact, def.Tracer);
+                    }
                     Sfx.Shot();
                     SideCamera.Shake(0.1f);
                     GameInput.Rumble(0.1f, 0.4f, 0.06f);
-                    P.gunReadyAt = Time.time + def.Cooldown;
+                    P.gunReadyAt = Time.time + def.Cooldown * Progress.CooldownMul;
                     P.SpendWeapon();
                 }
 

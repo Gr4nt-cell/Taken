@@ -15,6 +15,7 @@ namespace Taken
         public float Hitstop;      // seconds the world freezes on impact
         public float Shake;        // camera shake strength
         public bool Heavy, Finisher, Unblockable;
+        public bool Chip;          // hazard damage: ignores block, causes no flinch
         public Vector3 Point;      // where to spawn impact effects
     }
 
@@ -61,7 +62,7 @@ namespace Taken
             return new HitInfo
             {
                 Attacker = atk,
-                Damage = Damage * atk.DamageScale,
+                Damage = Damage * atk.DamageScale * atk.AttackMul(this),
                 Stagger = Kind,
                 Knock = new Vector3(dir * KnockX, 0f, 0f),
                 Hitstop = Hitstop,

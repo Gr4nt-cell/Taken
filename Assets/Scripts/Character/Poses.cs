@@ -30,6 +30,12 @@ namespace Taken
         public static readonly Pose BothUp = Pose.Make(-15, 0, 170, 40, 170, 40, 15, -10, -20, -15, -0.08f, -0.05f);
         public static readonly Pose Telegraph = Pose.Make(-10, 0, 20, 110, 150, 40, 12, -10, -20, -15, -0.08f, -0.05f);
 
+        // Animals are the same rig bent over on all fours.
+        public static readonly Pose Beast = Pose.Make(72, -25, 45, 5, 40, 5, 50, -65, 25, -55, 0.08f, -0.3f);
+        public static readonly Pose BeastCrouch = Pose.Make(80, -30, 20, 5, 15, 5, 70, -95, 55, -90, -0.12f, -0.42f);
+        public static readonly Pose BeastLeap = Pose.Make(55, -10, 130, 10, 125, 10, 5, -20, -15, -30, 0.35f, -0.1f);
+        public static readonly Pose BeastRear = Pose.Make(25, 10, 100, 40, 95, 40, 20, -15, 10, -10, 0.05f, -0.05f);
+
         // Idle breathing blended with a walk cycle (phase advances while moving; speed01 is 0..1).
         public static void Locomotion(Pose into, float phase, float speed01, float time)
         {

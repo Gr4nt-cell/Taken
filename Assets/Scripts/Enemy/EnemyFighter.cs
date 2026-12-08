@@ -13,6 +13,7 @@ namespace Taken
         protected float nextAttackAt;
         float slotZ, slotX;
         protected float poise;
+        protected Vector3 acidAim;
         float barShow;
         Transform barRoot;
         SpriteRenderer barFill;
@@ -20,8 +21,12 @@ namespace Taken
         public override bool IsAttacking => Sm.Current is TelegraphState || Sm.Current is StrikeState || Sm.Current is BearHugState;
         public override bool IsGrabbing => Sm.Current is BearHugState;
 
-        public static EnemyFighter Create(EnemyDef def, Vector3 at, float hpScale = 1f, float damageScale = 1f)
-            => Create<EnemyFighter>(def, at, hpScale, damageScale);
+        public static EnemyFighter Create(EnemyDef def, Vector3 at, float hpScale = 1f, float damageScale = 1f, EliteMod elite = EliteMod.None)
+        {
+            var e = Create<EnemyFighter>(def, at, hpScale, damageScale);
+            e.ApplyElite(elite);
+            return e;
+        }
 
         public static T Create<T>(EnemyDef def, Vector3 at, float hpScale, float damageScale) where T : EnemyFighter
         {
@@ -35,11 +40,13 @@ namespace Taken
             e.Radius = def.Radius;
             e.FacingRight = false;
             e.poise = def.Poise;
-            e.slotZ = Random.Range(-0.5f, 0.5f);
+            e.slotZ = def.Flank ? (Random.value < 0.5f ? -1.4f : 1.4f) : Random.Range(-0.5f, 0.5f);
             e.slotX = Random.Range(-0.4f, 0.4f);
+            e.guardHp = def.GuardHp > 0f ? def.GuardHp : 60f;
             e.nextAttackAt = Time.time + Random.Range(0.6f, 1.6f);
             e.Build(def.Skin, def.Cloth, def.Pants, def.Accent);
             e.Puppet.Size = def.Size;
+            EnemyLooks.Decorate(e);
             if (def.Held != null) e.Puppet.SetProp(def.Held);
             e.BuildBar();
             e.PickPlan();
@@ -51,12 +58,12 @@ namespace Taken
 
 
         // Which state runs once the warning is over. Bosses add their own for slams, charges and summons.
-        protected virtual FState BeginAttack(EnemyAttack a) => a.Grab ? new BearHugState(a) : new StrikeState(a);
+        protected virtual FState BeginAttack(EnemyAttack a) => a.Grab ? new BearHugState(a) : a.Special == EnemySpecial.Acid ? new AcidState(a) : new StrikeState(a);
 
         // Shared end-of-attack bookkeeping.
         protected void EndAttack()
         {
-            nextAttackAt = Time.time + Random.Range(Def.Gap.x, Def.Gap.y);
+            nextAttackAt = Time.time + Random.Range(Def.Gap.x, Def.Gap.y) * gapMul;
             PickPlan();
             EnterNeutral();
         }
@@ -81,7 +88,29 @@ namespace Taken
 
         // Bosses scale these when enraged.
         protected virtual float TelegraphScale => 1f;
-        protected virtual float MoveSpeed => Def.Speed;
+        protected virtual float MoveSpeed => Def.Speed * speedMul;
+
+        // ---- elite modifiers ----
+
+        public EliteMod Elite { get; private set; }
+        protected float speedMul = 1f, gapMul = 1f, armorMul = 1f;
+        float regenAt;
+
+        // Late-tower tempo: faster movement, shorter pauses between attacks (Balance curves), on top of any elite modifier.
+        public void ScaleTempo(float speed, float gap) { speedMul *= speed; gapMul *= gap; }
+
+        void ApplyElite(EliteMod m)
+        {
+            Elite = m;
+            if (m == EliteMod.None) return;
+            if ((m & EliteMod.Armored) != 0) { MaxHp *= 1.5f; armorMul = 0.8f; }
+            if ((m & EliteMod.Swift) != 0) { speedMul = 1.3f; gapMul = 0.7f; }
+            if ((m & EliteMod.Brutal) != 0) DamageScale *= 1.4f;
+            Hp = MaxHp;
+            var c = EnemyLooks.ModColor(m);
+            Decor.Add(Puppet.Head, PrimitiveType.Sphere, new Vector3(0f, 0.55f, 0f), Vector3.one * 0.11f, c, true);
+            Decor.Add(Puppet.Chest, PrimitiveType.Cube, new Vector3(0f, 0.28f, 0f), new Vector3(0.34f, 0.04f, 0.42f), c * 0.8f, true);
+        }
 
         // ---- floating health bar ----
 
@@ -100,6 +129,8 @@ namespace Taken
         protected override void OnTick(float dt)
         {
             if (Def.Poise > 0f) poise = Mathf.Min(Def.Poise, poise + 10f * dt);
+            if ((Elite & EliteMod.Vital) != 0 && Alive && Time.time >= regenAt) Hp = Mathf.Min(MaxHp, Hp + MaxHp * 0.02f * dt);
+            if (Def.Cloaks) TickCloak();
 
             if (barRoot != null)
             {
@@ -123,16 +154,30 @@ namespace Taken
         protected float guardHp = 60f;
         GameObject shieldProp;
 
+        // Stalkers: invisible except for a brief shimmer, until they attack or are hit.
+        Renderer[] cloakRenderers;
+        float revealUntil;
+
+        void TickCloak()
+        {
+            if (cloakRenderers == null) cloakRenderers = Puppet.GetComponentsInChildren<Renderer>();
+            bool striking = IsAttacking;
+            bool visible = !Alive || striking || Time.time < revealUntil || Mathf.Repeat(Time.time * 1.7f + GetInstanceID() * 0.37f, 1f) < 0.1f;
+            foreach (var r in cloakRenderers) if (r != null) r.enabled = visible;
+        }
+
         protected virtual void OnCreated()
         {
-            if (Def.Kind != EnemyKind.Riot) return;
+            if (!HasShield) return;
             shieldProp = Decor.Add(Puppet.Chest, PrimitiveType.Cube, new Vector3(0.24f, 0.28f, 0f), new Vector3(0.07f, 0.85f, 0.6f), Def.Accent);
             Decor.Add(shieldProp.transform, PrimitiveType.Cube, new Vector3(0.6f, 0.1f, 0f), new Vector3(0.4f, 0.12f, 0.7f), new Color(0.75f, 0.8f, 0.9f, 1f), true);
         }
 
+        bool HasShield => Def.Kind == EnemyKind.Riot || Def.GuardHp > 0f;
+
         bool GuardAbsorbs(ref HitInfo h)
         {
-            if (Def.Kind != EnemyKind.Riot || guardHp <= 0f) return false;
+            if (!HasShield || guardHp <= 0f) return false;
             bool front = h.Attacker == null || (h.Attacker.Pos.x - Pos.x) * Dir > 0f;
             if (!front) return false;
 
@@ -156,8 +201,9 @@ namespace Taken
 
         public override bool ModifyIncoming(ref HitInfo h)
         {
-            if (Def.Kind == EnemyKind.Riot && GuardAbsorbs(ref h)) return true;
-            if (Def.Armor < 1f && !h.Heavy && h.Stagger < Stagger.Launch) h.Damage *= Def.Armor;
+            if (HasShield && GuardAbsorbs(ref h)) return true;
+            float armor = Def.Armor * armorMul;
+            if (armor < 1f && !h.Heavy && h.Stagger < Stagger.Launch) h.Damage *= armor;
             if (Def.Poise <= 0f) return false;
 
             if (h.Stagger >= Stagger.Launch) { poise = Def.Poise; return false; }
@@ -173,6 +219,8 @@ namespace Taken
 
         public override void OnDamaged(HitInfo h)
         {
+            regenAt = Time.time + 3f;
+            revealUntil = Time.time + 1.2f;
             barShow = 2.5f;
             nextAttackAt = Mathf.Max(nextAttackAt, Time.time + 0.5f);
         }
@@ -237,7 +285,7 @@ namespace Taken
                 bool ready = Time.time >= E.nextAttackAt && !t.Downed;
                 Vector2 move = Vector2.zero;
 
-                if (def.Kind == EnemyKind.Gunman || def.Kind == EnemyKind.Sniper) move = GunmanMove(a, t, dx, dz, adx, adz, ready);
+                if (def.Ranged) move = GunmanMove(a, t, dx, dz, adx, adz, ready);
                 else move = MeleeMove(a, dx, dz, adx, adz, ready);
 
                 F.Walk(move, E.MoveSpeed, dt);
@@ -245,7 +293,8 @@ namespace Taken
                 speed01 = Mathf.Clamp01(move.magnitude);
                 phase += dt * 10f * speed01;
                 Poses.Locomotion(F.Cur, phase, speed01, Time.time + F.GetInstanceID() * 0.1f);
-                if ((def.Kind == EnemyKind.Gunman || def.Kind == EnemyKind.Sniper) && def.Held != null) Pose.Lerp(F.Cur, Poses.GunAim, 0.5f, F.Cur);
+                if (def.Ranged && def.Held != null) Pose.Lerp(F.Cur, Poses.GunAim, 0.5f, F.Cur);
+                else if (def.Beast) Pose.Lerp(F.Cur, Poses.Beast, 0.85f, F.Cur);
 
                 // Attack if the plan fits and a token is free.
                 if (ready && InRange(a, adx, adz) && Combat.TryToken(F))
@@ -320,6 +369,7 @@ namespace Taken
             public TelegraphState(EnemyAttack a) { this.a = a; }
 
             SpriteRenderer ring;
+            public Vector3 aim;
 
             public override void Enter()
             {
@@ -328,6 +378,15 @@ namespace Taken
                     laser = Art.Make("Laser", Art.Square, new Color(1f, 0.15f, 0.2f, 0.6f), 1f, 9, null);
                 else if (a.Special == EnemySpecial.Charge)
                     laser = Art.Make("ChargeLane", Art.Square, new Color(Palette.Gold.r, Palette.Gold.g, Palette.Gold.b, 0.4f), 1f, 9, null);
+                if (a.Special == EnemySpecial.Acid)
+                {
+                    ring = Art.Make("AcidMark", Art.Ring, new Color(0.5f, 1f, 0.2f, 0.4f), 1f, 3, null);
+                    ring.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                    ring.transform.localScale = Vector3.one * a.AoeRadius * 2f;
+                    var tgt = E.Target;
+                    aim = tgt != null ? tgt.Pos : F.Pos + new Vector3(F.Dir * 4f, 0f, 0f);
+                    ring.transform.position = new Vector3(aim.x, 0.05f, aim.z);
+                }
                 if (a.Special == EnemySpecial.Slam)
                 {
                     ring = Art.Make("SlamRing", Art.Ring, new Color(Palette.Gold.r, Palette.Gold.g, Palette.Gold.b, 0.3f), 1f, 3, null);
@@ -367,7 +426,17 @@ namespace Taken
                     c.a = (lane ? 0.2f : 0.25f) + 0.5f * (T / Dur);
                     laser.color = c;
                 }
-                if (ring != null)
+                if (ring != null && a.Special == EnemySpecial.Acid)
+                {
+                    // The mark follows the player until the last third of the warning, then locks so it can be read and left.
+                    if (t != null && T < Dur * 0.65f) aim = Vector3.Lerp(aim, t.Pos, 0.15f);
+                    ring.transform.position = new Vector3(aim.x, 0.05f, aim.z);
+                    var c = ring.color;
+                    c.a = 0.25f + 0.5f * Mathf.Abs(Mathf.Sin(T * 14f));
+                    ring.color = c;
+                    E.acidAim = aim;
+                }
+                else if (ring != null)
                 {
                     ring.transform.position = new Vector3(F.Pos.x, 0.05f, F.Pos.z);
                     var c = ring.color;
@@ -404,7 +473,7 @@ namespace Taken
                     if (!fired && T >= d.Startup)
                     {
                         fired = true;
-                        Projectile.Fire(F, F.Pos.x + F.Dir * 0.85f, F.Pos.z, F.Pos.y + 1.28f, F.Dir, d.Damage, a.ProjSpeed, d.Kind, Palette.Blood);
+                        Projectile.Fire(F, F.Pos.x + F.Dir * 0.85f, F.Pos.z, F.Pos.y + 1.28f, F.Dir, d.Damage, a.ProjSpeed, d.Kind, E.Def.BulletTint);
                         Sfx.Shot();
                         SideCamera.Shake(0.06f);
                     }
@@ -496,6 +565,29 @@ namespace Taken
             public override void Exit()
             {
                 if (victim != null && victim.Alive && victim.Sm.Current is HeldState) victim.Recover();
+            }
+        }
+
+        // Spitter: the acid lands on the marked spot and leaves a pool.
+        protected class AcidState : FState
+        {
+            readonly EnemyAttack a;
+            bool lobbed;
+            EnemyFighter E => (EnemyFighter)F;
+
+            public AcidState(EnemyAttack a) { this.a = a; }
+
+            public override void Tick(float dt)
+            {
+                if (!lobbed && T >= a.Data.Startup)
+                {
+                    lobbed = true;
+                    HazardZone.Spawn(E.acidAim, a.AoeRadius, HazardKind.Acid, 0.7f, 4.5f, 6f * F.DamageScale);
+                    Fx.I.Burst(F.Pos + new Vector3(F.Dir * 0.6f, 1.3f, 0f), new Color(0.5f, 1f, 0.2f), 6, 3f, 0.1f, false);
+                    Sfx.Ping();
+                }
+                Pose.Lerp(Poses.BothUp, Poses.GunRecoil, Poses.Smooth(T / 0.3f), F.Cur);
+                if (T >= a.Data.Startup + a.Data.Active + a.Data.Recovery) E.EndAttack();
             }
         }
 

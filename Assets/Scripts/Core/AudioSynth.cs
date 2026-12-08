@@ -77,21 +77,37 @@ namespace Taken
 
 
         // Per-tier ambient bed: a slow drone plus a pulse. Frequencies and pulse rates are whole cycles of the 4 s loop.
+        // Looping 4-second bed per tier. Each theme has its own root, pulse and overtone; the tier number detunes it a little so
+        // two tiers on the same theme do not sound identical. Every frequency is a multiple of 0.25 Hz, so the loop is seamless.
         public static AudioClip TierMusic(int tier)
         {
             if (tier <= 0) return Drone();
-            float root = tier == 1 ? 62f : 49f;           // rooftops: higher and airier; warehouses: low and industrial
-            float pulse = tier == 1 ? 1.5f : 2f;          // thumps per second
-            float metal = tier == 1 ? 3.01f : 4.5f;       // overtone ratio
+            var th = Tiers.All[Mathf.Min(tier, Tiers.Count - 1)].Theme;
+            float root, pulse, metal, dis = 0f;
+            switch (th)
+            {
+                case Theme.Rooftop: root = 62f; pulse = 1.5f; metal = 3.01f; break;
+                case Theme.Warehouse: root = 49f; pulse = 2f; metal = 4.5f; break;
+                case Theme.Alley: root = 55f; pulse = 1.75f; metal = 2.5f; break;
+                case Theme.Subway: root = 46f; pulse = 2.25f; metal = 3.5f; break;
+                case Theme.Sewer: root = 41.5f; pulse = 1.25f; metal = 2.0f; break;
+                case Theme.Lab: root = 58f; pulse = 2.5f; metal = 5.0f; break;
+                case Theme.Hive: root = 43.5f; pulse = 1.0f; metal = 1.41f; dis = 0.18f; break;
+                case Theme.Penthouse: root = 65.5f; pulse = 1.5f; metal = 2.99f; break;
+                default: root = 55f; pulse = 1.75f; metal = 3f; break;
+            }
+            root += (tier % 4) * 0.5f;
+            float rootR = Mathf.Round(root * 4f) / 4f;
             return Make("tier" + tier, 4f, t =>
             {
                 float trem = 0.8f + 0.2f * Mathf.Sin(2f * Mathf.PI * 0.25f * t);
-                float a = Mathf.Sin(2f * Mathf.PI * root * t);
-                float b = Mathf.Sin(2f * Mathf.PI * root * 1.5f * t) * 0.5f;
-                float c = Mathf.Sin(2f * Mathf.PI * Mathf.Round(root * metal * 4f) / 4f * t) * 0.1f;
+                float a = Mathf.Sin(2f * Mathf.PI * rootR * t);
+                float b = Mathf.Sin(2f * Mathf.PI * rootR * 1.5f * t) * 0.5f;
+                float c = Mathf.Sin(2f * Mathf.PI * Mathf.Round(rootR * metal * 4f) / 4f * t) * 0.1f;
+                float d = dis * Mathf.Sin(2f * Mathf.PI * Mathf.Round(rootR * 1.414f * 4f) / 4f * t);   // tritone: the aliens' tiers sound wrong
                 float beat = Mathf.Pow(Mathf.Abs(Mathf.Sin(Mathf.PI * pulse * t)), 12f);
                 float thump = Mathf.Sin(2f * Mathf.PI * 41f * t) * beat * 0.55f;
-                return (a + b + c) * 0.26f * trem + thump * 0.3f;
+                return (a + b + c + d) * 0.26f * trem + thump * 0.3f;
             });
         }
 
@@ -244,7 +260,7 @@ namespace Taken
         public static void SetMusic(int tier)
         {
             if (I == null || I.musicSrc == null) return;
-            tier = Mathf.Clamp(tier, 0, 2);
+            tier = Mathf.Clamp(tier, 0, Tiers.Count - 1);
             if (I.musicTier == tier && I.musicSrc.isPlaying) return;
             I.musicTier = tier;
             I.musicSrc.clip = AudioSynth.TierMusic(tier);

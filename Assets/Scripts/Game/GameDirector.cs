@@ -72,6 +72,7 @@ namespace Taken
             SideCamera.Setup(cam, temp);
 
             BrawlerHud.Create();
+            Balance.Mode = SaveData.Mode;
             selectedLevel = SaveData.Unlocked;
             // First launch: the intro, then straight into the first fight. After that: the title screen.
             if (!SaveData.IntroSeen) PlayIntro(true);
@@ -101,8 +102,9 @@ namespace Taken
 
         public void StartLevel(LevelDef def)
         {
-            selectedLevel = def.Index;
+            if (def.Index <= Levels.Max) selectedLevel = def.Index;
             Mode = GameMode.Level;
+            TowerMap.Close();
             NewRoot("Level");
             MakePlayer(new Vector3(def.StartX + 2f, 0f, 0f));
             Player.TrainingMode = false;
@@ -160,15 +162,41 @@ namespace Taken
         {
             return new List<MenuEntry>
             {
-                new MenuEntry(() => "Play: level " + selectedLevel + "  " + Tiers.LevelName(selectedLevel),
+                new MenuEntry(() => (SaveData.Stars(selectedLevel) > 0 || selectedLevel > 1 ? "Continue: level " : "Play: level ") + selectedLevel + "  " + Tiers.LevelName(selectedLevel),
                     () => { if (!SaveData.IntroSeen) PlayIntro(true); else StartLevel(); }),
-                new MenuEntry(() => "Level select: " + selectedLevel + " of " + SaveData.Unlocked + "  " + Stars(selectedLevel),
-                    () => selectedLevel = selectedLevel % SaveData.Unlocked + 1),
-                new MenuEntry("Replay intro", () => PlayIntro(false)),
+                new MenuEntry(() => "Tower map   " + SaveData.TotalStars() + " stars", () => ShowTowerMap(() => ShowTitle())),
+                new MenuEntry("Armory", () => Armory.Open(() => ShowTitle())),
+                new MenuEntry("Codex", () => Armory.Codex(() => ShowTitle())),
                 new MenuEntry("Training yard", () => StartTraining()),
+                new MenuEntry("Settings", () => SettingsMenu(() => ShowTitle())),
+            };
+        }
+
+        void SettingsMenu(Action back)
+        {
+            var items = new List<MenuEntry>
+            {
+                new MenuEntry(() => "Difficulty: " + Balance.Mode, () => CycleDifficulty()),
+                new MenuEntry(() => "Adaptive assist: " + (SaveData.AssistOn ? "ON" : "OFF"), () => SaveData.AssistOn = !SaveData.AssistOn),
                 new MenuEntry(() => "Toned-down scenes: " + (SaveData.TonedDown ? "ON" : "OFF"), () => SaveData.TonedDown = !SaveData.TonedDown),
                 new MenuEntry(() => "Subtitles: " + (SaveData.Subtitles ? "ON" : "OFF"), () => SaveData.Subtitles = !SaveData.Subtitles),
+                new MenuEntry("Replay intro", () => PlayIntro(false)),
+                new MenuEntry("Back", back)
             };
+            BrawlerHud.I?.OpenMenu("SETTINGS", "Assist softens enemies a little after repeated defeats on one level.\nNightmare without assist unlocks a hidden ending.", items, false, false);
+        }
+
+        // Opens the tower map. `back` says where Back goes (the title screen or the results menu).
+        void ShowTowerMap(Action back)
+        {
+            BrawlerHud.I?.CloseMenu();
+            BrawlerHud.I?.Go(false);
+            GameInput.Suppress = true;
+            TowerMap.Show(selectedLevel, def => StartLevel(def), () =>
+            {
+                GameInput.Suppress = Mode == GameMode.Title;
+                back();
+            });
         }
 
         static string Stars(int level)
@@ -193,11 +221,13 @@ namespace Taken
 
         // ---- spawning and events ----
 
-        public EnemyFighter SpawnEnemy(EnemyDef def, float x, float z)
+        public EnemyFighter SpawnEnemy(EnemyDef def, float x, float z, EliteMod elite = EliteMod.None)
         {
-            int level = Level != null ? Level.Def.Index : 1;
+            int level = Level != null ? Level.ScaleLevel : 1;
+            if (Level != null) elite |= Level.Def.ForceMod;
             var e = EnemyFighter.Create(def, new Vector3(x, 0f, Mathf.Clamp(z, Arena.ZMin, Arena.ZMax)),
-                Balance.EnemyHp(level), Balance.EnemyDamage(level));
+                Balance.EnemyHp(level), Balance.EnemyDamage(level), elite);
+            e.ScaleTempo(Balance.EnemySpeed(level), Balance.EnemyGap(level));
             e.transform.SetParent(modeRoot, true);
             e.FacingRight = x < (Arena.XMin + Arena.XMax) * 0.5f;
             Fx.I.Burst(new Vector3(x, 0.2f, z), Palette.Dust, 6, 2.5f, 0.2f, false);
@@ -205,7 +235,10 @@ namespace Taken
             return e;
         }
 
-        public void OnEnemyDied(EnemyFighter e) { }
+        public void OnEnemyDied(EnemyFighter e)
+        {
+            if (Mode == GameMode.Level && e != null && e.Def != null) Progress.RecordKill(e.Def.Kind);
+        }
 
         public void OnBossDied(BossFighter b)
         {
@@ -243,29 +276,48 @@ namespace Taken
 
         void CycleDifficulty()
         {
-            Balance.Mode = (Difficulty)(((int)Balance.Mode + 1) % 4);
-            BrawlerHud.I?.Status("APPLIES FROM NEXT SPAWN", Palette.Ash);
+            SaveData.Mode = (Difficulty)(((int)SaveData.Mode + 1) % 4);
+            Balance.Mode = SaveData.Mode;
+            BrawlerHud.I?.Status(Mode == GameMode.Level ? "APPLIES FROM NEXT SPAWN" : "DIFFICULTY SET", Palette.Ash);
         }
 
         public void ShowResults(string title, string info)
         {
             var def = Level != null ? Level.Def : Levels.Get(selectedLevel);
+            bool normal = !def.Bonus && !def.Daily && !def.Endless;
             var items = new List<MenuEntry>();
-            if (def.Index < Levels.Max) items.Add(new MenuEntry("Next level: " + (def.Index + 1) + "  " + Tiers.LevelName(def.Index + 1), () => StartLevel(Levels.Get(def.Index + 1))));
-            else info += "\nThe tower goes on. More floors arrive in the next update.";
-            items.Add(new MenuEntry("Play again", () => StartLevel(def)));
-            items.Add(new MenuEntry("Training yard", () => StartTraining()));
-            items.Add(new MenuEntry("Title screen", () => ShowTitle()));
-            if (def.Index < Levels.Max) selectedLevel = def.Index + 1; // the title screen's Play continues from here
+            Action reopen = null;
+            reopen = () => BrawlerHud.I?.OpenMenu(title, info, items);
 
-            // A story beat the first time this tier is cleared; the results come after it.
-            var beat = StoryBeats.AfterLevel(def.Index);
-            if (beat != null && !SaveData.BeatSeen(beat.Id))
+            if (normal && def.Index < Levels.Max) items.Add(new MenuEntry("Next level: " + (def.Index + 1) + "  " + Tiers.LevelName(def.Index + 1), () => StartLevel(Levels.Get(def.Index + 1))));
+            else if (normal) info += "\nYou reached the top. The tower stays open: replay floors, hunt stars, or try Nightmare.";
+            items.Add(new MenuEntry(def.Endless ? "Try again" : "Play again", () => StartLevel(def)));
+            items.Add(new MenuEntry("Tower map", () => ShowTowerMap(reopen)));
+            items.Add(new MenuEntry("Armory", () => Armory.Open(reopen)));
+            items.Add(new MenuEntry("Title screen", () => ShowTitle()));
+            if (normal && def.Index < Levels.Max) selectedLevel = def.Index + 1; // the title screen's Play continues from here
+
+            // Story beats come first, then the results: the tier's beat the first time a tier is cleared, and the endings after level 300.
+            var beats = new List<StoryBeat>();
+            if (normal && Level != null && Level.Complete)
             {
-                BrawlerHud.I?.CloseMenu();
-                StoryPlayer.Play(beat, () => BrawlerHud.I?.OpenMenu(title, info, items));
+                var beat = StoryBeats.AfterLevel(def.Index);
+                if (beat != null && !SaveData.BeatSeen(beat.Id)) beats.Add(beat);
+                if (def.Index == Levels.Max && SaveData.NightmareClear && !SaveData.BeatSeen(StoryBeats.EndingAlternate.Id)) beats.Add(StoryBeats.EndingAlternate);
             }
-            else BrawlerHud.I?.OpenMenu(title, info, items);
+            PlayBeats(beats, 0, reopen);
+        }
+
+        void PlayBeats(List<StoryBeat> beats, int i, Action done)
+        {
+            if (i >= beats.Count) { done(); return; }
+            BrawlerHud.I?.CloseMenu();
+            StoryPlayer.Play(beats[i], () =>
+            {
+                if (beats[i].Id == 90) SaveData.MarkEnding(false);
+                if (beats[i].Id == 91) SaveData.MarkEnding(true);
+                PlayBeats(beats, i + 1, done);
+            });
         }
     }
 }

@@ -10,7 +10,7 @@ namespace Taken
     {
         public static BrawlerHud I;
 
-        const int MaxItems = 7;
+        const int MaxItems = 8;
 
         RectTransform root;
         Font font;
@@ -165,7 +165,7 @@ namespace Taken
         {
             items = list;
             // Long menus (title screen) pack tighter so seven items fit.
-            float step = list.Count <= 5 ? 0.105f : 0.07f;
+            float step = list.Count <= 5 ? 0.105f : list.Count <= 7 ? 0.07f : 0.06f;
             for (int i = 0; i < MaxItems; i++)
                 menuRects[i].anchoredPosition = new Vector2(0f, -uiH * 0.02f - i * uiH * step);
             menuPauses = pauseTime;
@@ -176,6 +176,8 @@ namespace Taken
             SetMenuVisible(true);
             RefreshMenu();
         }
+
+        public void SetMenuInfo(string text) { if (menuInfo != null) menuInfo.text = text ?? ""; }
 
         public void CloseMenu()
         {
@@ -258,7 +260,7 @@ namespace Taken
             if (canvas != null) canvas.enabled = !Cinematic.Active;
             if (Cinematic.Active) return;
 
-            if (f.Pause && gd != null && gd.Mode != GameDirector.GameMode.Title)
+            if (f.Pause && gd != null && gd.Mode != GameDirector.GameMode.Title && !TowerMap.IsOpen)
             {
                 if (!menuOpen) OpenMenu("PAUSED", "", gd.PauseItems(), true);
                 else if (menuClosable) CloseMenu();

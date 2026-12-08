@@ -4,7 +4,7 @@ namespace Taken
 {
     // Builds the scenery for a level from primitives. One builder per tier theme; the level number seeds the layout
     // so neighbouring levels in a tier look related but not identical.
-    public static class Themes
+    public static partial class Themes
     {
         public static void Build(Transform root, LevelDef def)
         {
@@ -22,6 +22,12 @@ namespace Taken
             {
                 case Theme.Rooftop: Rooftop(world, def, x0, x1, rng); break;
                 case Theme.Warehouse: Warehouse(world, def, x0, x1, rng); break;
+                case Theme.Alley: Alley(world, def, x0, x1, rng); break;
+                case Theme.Subway: Subway(world, def, x0, x1, rng); break;
+                case Theme.Sewer: Sewer(world, def, x0, x1, rng); break;
+                case Theme.Lab: Lab(world, def, x0, x1, rng); break;
+                case Theme.Hive: Hive(world, def, x0, x1, rng); break;
+                case Theme.Penthouse: Penthouse(world, def, x0, x1, rng); break;
                 default: Street(world, def, x0, x1, rng); break;
             }
         }

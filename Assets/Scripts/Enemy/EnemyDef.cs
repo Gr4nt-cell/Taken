@@ -3,9 +3,15 @@ using UnityEngine;
 
 namespace Taken
 {
-    public enum EnemyKind { Thug, Knife, Gunman, Bruiser, Sniper, Riot }
+    public enum EnemyKind { Thug, Knife, Gunman, Bruiser, Sniper, Riot, Dog, Panther, Enforcer, Snake, Spider, Crawler, Spitter, Blade, AlienBrute, Stalker }
 
-    public enum EnemySpecial { None, Slam, Charge, Summon, Barrage, Crossfire, Cloak }
+    // Placeholder silhouettes: how the humanoid puppet is dressed up to read as something else.
+    public enum EnemyLook { Human, Dog, Panther, Snake, Spider, Crawler, Spitter, Blade, Brute, Stalker, Enforcer }
+
+    // Elite modifiers (from level 31): a few extra rules on an ordinary enemy, shown by a coloured marker over its head.
+    [System.Flags] public enum EliteMod { None = 0, Armored = 1, Swift = 2, Brutal = 4, Vital = 8 }
+
+    public enum EnemySpecial { None, Slam, Charge, Summon, Barrage, Crossfire, Cloak, Acid }
 
     // One move an enemy can plan: how long it warns, from what range it is used, and what it does.
     public class EnemyAttack
@@ -46,13 +52,33 @@ namespace Taken
         public WeaponDef[] Drops;
         public int DropAmmo = -1;
         public List<EnemyAttack> Attacks = new();
+
+        // Added in milestone 5.
+        public EnemyLook Look = EnemyLook.Human;
+        public bool Ranged;                    // keeps its distance and shoots (the gunman AI)
+        public bool Flank;                     // waits wide in depth and strikes from the side
+        public bool Cloaks;                    // nearly invisible until it strikes
+        public bool Beast;                     // low, forward-leaning stance
+        public float GuardHp;                  // > 0: a front shield like the riot guard's
+        public bool Alien;
+        public Color BulletTint = new Color(0.8f, 0.1f, 0.1f);
+        public string Note = "";               // one line for the bestiary
     }
 
     public static class Enemies
     {
         public static readonly EnemyDef Thug, Knife, Gunman, Bruiser, Sniper, Riot;
 
-        static AttackData E(string name, float startup, float active, float recovery, float damage, Stagger kind,
+        public static EnemyDef ByKind(EnemyKind k) => k switch
+        {
+            EnemyKind.Thug => Thug, EnemyKind.Knife => Knife, EnemyKind.Gunman => Gunman, EnemyKind.Bruiser => Bruiser,
+            EnemyKind.Sniper => Sniper, EnemyKind.Riot => Riot, EnemyKind.Dog => MoreEnemies.Dog, EnemyKind.Panther => MoreEnemies.Panther,
+            EnemyKind.Enforcer => MoreEnemies.Enforcer, EnemyKind.Snake => MoreEnemies.Snake, EnemyKind.Spider => MoreEnemies.Spider,
+            EnemyKind.Crawler => MoreEnemies.Crawler, EnemyKind.Spitter => MoreEnemies.Spitter, EnemyKind.Blade => MoreEnemies.Blade,
+            EnemyKind.AlienBrute => MoreEnemies.AlienBrute, _ => MoreEnemies.Stalker
+        };
+
+        internal static AttackData E(string name, float startup, float active, float recovery, float damage, Stagger kind,
             float reach, float lunge, float knock, Pose wind, Pose strike, bool heavy = false, bool unblockable = false)
         {
             return new AttackData
@@ -64,9 +90,9 @@ namespace Taken
             };
         }
 
-        static readonly Pose Punch = Pose.Make(25, 0, 25, 100, 95, 15, 10, -12, -30, -10, 0.3f, -0.08f);
-        static readonly Pose Backhand = Pose.Make(-6, 0, 20, 100, 150, 20, 12, -10, -20, -15, -0.06f, -0.05f);
-        static readonly Pose BackhandEnd = Pose.Make(30, 0, 25, 100, 95, 10, 10, -12, -32, -10, 0.34f, -0.08f);
+        internal static readonly Pose Punch = Pose.Make(25, 0, 25, 100, 95, 15, 10, -12, -30, -10, 0.3f, -0.08f);
+        internal static readonly Pose Backhand = Pose.Make(-6, 0, 20, 100, 150, 20, 12, -10, -20, -15, -0.06f, -0.05f);
+        internal static readonly Pose BackhandEnd = Pose.Make(30, 0, 25, 100, 95, 10, 10, -12, -32, -10, 0.34f, -0.08f);
 
         static Enemies()
         {
@@ -119,7 +145,7 @@ namespace Taken
             // ---- Gunman: keeps its distance and shoots down a lane. A laser shows where; step out or roll. ----
             Gunman = new EnemyDef
             {
-                Name = "Gunman", Kind = EnemyKind.Gunman, Hp = 50f, Speed = 2.0f, Standoff = 5.5f, Gap = new Vector2(1.2f, 2.4f),
+                Ranged = true, Note = "Keeps distance and shoots along your lane.", Name = "Gunman", Kind = EnemyKind.Gunman, Hp = 50f, Speed = 2.0f, Standoff = 5.5f, Gap = new Vector2(1.2f, 2.4f),
                 Skin = new Color(0.64f, 0.48f, 0.38f), Cloth = new Color(0.18f, 0.2f, 0.26f), Pants = new Color(0.1f, 0.1f, 0.12f), Accent = new Color(0.12f, 0.12f, 0.14f),
                 Held = Weapons.Pistol, DropChance = 0.6f, Drops = new[] { Weapons.Pistol }, DropAmmo = 6
             };
@@ -137,7 +163,7 @@ namespace Taken
             // ---- Bruiser: armored and slow. Light hits barely move it; heavies, launchers and parries do. ----
             Bruiser = new EnemyDef
             {
-                Name = "Bruiser", Kind = EnemyKind.Bruiser, Hp = 230f, Speed = 1.5f, Size = 1.18f, Radius = 0.5f, Standoff = 1.2f,
+                Note = "Armored. Parry or break his poise. The hug is unblockable.", Name = "Bruiser", Kind = EnemyKind.Bruiser, Hp = 230f, Speed = 1.5f, Size = 1.18f, Radius = 0.5f, Standoff = 1.2f,
                 Gap = new Vector2(0.9f, 1.8f), Armor = 0.6f, Poise = 55f,
                 Skin = new Color(0.6f, 0.45f, 0.36f), Cloth = new Color(0.12f, 0.14f, 0.12f), Pants = new Color(0.1f, 0.1f, 0.1f), Accent = new Color(0.3f, 0.3f, 0.32f)
             };
@@ -160,7 +186,7 @@ namespace Taken
             // ---- Sniper (tier 2): stays at the far edge. A thin red laser locks on late, then one fast, heavy shot. ----
             Sniper = new EnemyDef
             {
-                Name = "Sniper", Kind = EnemyKind.Sniper, Hp = 38f, Speed = 2.4f, Standoff = 8f, Gap = new Vector2(2.2f, 3.6f),
+                Ranged = true, Note = "Far back. A red line locks on, then one fast shot.", Name = "Sniper", Kind = EnemyKind.Sniper, Hp = 38f, Speed = 2.4f, Standoff = 8f, Gap = new Vector2(2.2f, 3.6f),
                 Skin = new Color(0.62f, 0.47f, 0.38f), Cloth = new Color(0.1f, 0.14f, 0.13f), Pants = new Color(0.08f, 0.09f, 0.1f), Accent = new Color(0.3f, 0.45f, 0.4f),
                 Held = Weapons.Pistol, DropChance = 0f
             };
@@ -178,7 +204,7 @@ namespace Taken
             // ---- Riot guard (tier 3): a shield that stops light hits from the front. Heavies chip it, circling beats it. ----
             Riot = new EnemyDef
             {
-                Name = "Riot Guard", Kind = EnemyKind.Riot, Hp = 120f, Speed = 1.7f, Size = 1.1f, Radius = 0.45f, Standoff = 1.5f,
+                GuardHp = 60f, Note = "A front shield stops light hits. Heavies break it.", Name = "Riot Guard", Kind = EnemyKind.Riot, Hp = 120f, Speed = 1.7f, Size = 1.1f, Radius = 0.45f, Standoff = 1.5f,
                 Gap = new Vector2(1.0f, 2.0f),
                 Skin = new Color(0.6f, 0.46f, 0.37f), Cloth = new Color(0.12f, 0.15f, 0.2f), Pants = new Color(0.09f, 0.1f, 0.13f), Accent = new Color(0.5f, 0.52f, 0.58f)
             };

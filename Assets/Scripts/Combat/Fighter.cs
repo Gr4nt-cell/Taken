@@ -95,6 +95,8 @@ namespace Taken
         protected virtual void OnFrameInput() { }
         protected virtual void OnTick(float dt) { }
         public virtual void OnHitLanded(Fighter target, HitInfo h, HitResult r) { }
+        public virtual float IncomingMul => 1f;                 // the player's armor lives here
+        public virtual float AttackMul(AttackData a) => 1f;     // skills and weapon upgrades
         public virtual void OnDodged(HitInfo h) { }
         public virtual void OnDamaged(HitInfo h) { }
         public virtual void OnParried(HitInfo h) { }
@@ -205,9 +207,9 @@ namespace Taken
             float away = to.x >= 0f ? -1f : 1f;
 
             // Held targets just take the damage: they stay in the grab.
-            if (Sm.Current is HeldState)
+            if (Sm.Current is HeldState || h.Chip)
             {
-                Hp -= h.Damage;
+                Hp -= h.Damage * IncomingMul;
                 Puppet.Flash(Color.white, 0.12f);
                 if (!Alive) Sm.Change(new AirState());
                 OnDamaged(h);
@@ -245,7 +247,7 @@ namespace Taken
 
             // Clean hit.
             bool noReaction = ModifyIncoming(ref h);
-            Hp -= h.Damage;
+            Hp -= h.Damage * IncomingMul;
             if (h.Attacker != null) FacingRight = to.x >= 0f;
             Puppet.Flash(Color.white, 0.12f);
 

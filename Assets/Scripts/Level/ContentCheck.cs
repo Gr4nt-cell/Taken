@@ -27,7 +27,8 @@ namespace Taken
                 if (LevelFactory.IsMajor(i) != boss.Major) errors.Add(at + "major flag is " + boss.Major + " but level " + i + (LevelFactory.IsMajor(i) ? " is" : " is not") + " a major");
                 if (boss.Major && (boss.Phases != 3 || boss.Unique == BossUnique.None)) errors.Add(at + "a major boss needs 3 phases and a unique mechanic");
                 if (!boss.Major && boss.Unique != BossUnique.None) errors.Add(at + "only majors may have a unique mechanic");
-                if (boss.Unique == BossUnique.Bodyguards && (boss.Guards == null || boss.Guards.Length == 0)) errors.Add(at + "bodyguards boss has no guards");
+                if (boss.Archetype == BossBody.Alien && i < 151) errors.Add(at + "an alien boss before the reveal (level 151)");
+                if (boss.HasU(BossUnique.Bodyguards) && (boss.Guards == null || boss.Guards.Length == 0)) errors.Add(at + "bodyguards boss has no guards");
 
                 bool opener = false;
                 var specials = new HashSet<EnemySpecial>();
@@ -43,7 +44,7 @@ namespace Taken
                 Need(errors, at, boss, BossMech.Summon, EnemySpecial.Summon, specials);
                 Need(errors, at, boss, BossMech.Barrage, EnemySpecial.Barrage, specials);
                 Need(errors, at, boss, BossMech.Cloak, EnemySpecial.Cloak, specials);
-                if (boss.Unique == BossUnique.Crossfire && !specials.Contains(EnemySpecial.Crossfire)) errors.Add(at + "crossfire boss has no Crossfire attack");
+                if (boss.HasU(BossUnique.Crossfire) && !specials.Contains(EnemySpecial.Crossfire)) errors.Add(at + "crossfire boss has no Crossfire attack");
                 prev = boss;
 
                 // ---- waves ----
@@ -56,8 +57,18 @@ namespace Taken
 
                 float lastLock = float.MinValue;
                 var kinds = new HashSet<EnemyKind>();
-                foreach (var w in lv.Waves)
+                int cap = Balance.MaxPerWave(i);
+                var intro = LevelFactory.NewTypeOn(i);
+                for (int wi = 0; wi < lv.Waves.Length; wi++)
                 {
+                    var w = lv.Waves[wi];
+                    if (!w.Stream && w.Spawns != null && w.Spawns.Length > cap + 1) errors.Add(at + "wave " + (wi + 1) + " has " + w.Spawns.Length + " enemies (cap " + cap + ")");
+                    if (w.Spawns != null)
+                        foreach (var sp in w.Spawns)
+                        {
+                            if (i <= 30 && sp.Elite != EliteMod.None) errors.Add(at + "elites before level 31");
+                            if (intro.HasValue && sp.Elite != EliteMod.None && sp.Def.Kind == intro.Value) errors.Add(at + "the new enemy type is an elite on its first level");
+                        }
                     if (w.LockX <= lastLock) errors.Add(at + "wave locks are not increasing");
                     lastLock = w.LockX;
                     if (w.Spawns == null || w.Spawns.Length < 2) errors.Add(at + "a wave has fewer than 2 enemies");
@@ -73,10 +84,95 @@ namespace Taken
                 if (expected.HasValue && !kinds.Contains(expected.Value)) errors.Add(at + expected.Value + " should be introduced here but does not appear");
                 if (!expected.HasValue && fresh > 0 && i > 1) errors.Add(at + "an enemy type appears before its introduction level");
 
+                // ---- hazards, elites, bonus levels ----
+                if (i <= 100 && lv.HazardEvery > 0f) errors.Add(at + "floor hazards before level 101");
+                if (i > 100 && lv.HazardEvery <= 0f) errors.Add(at + "no floor hazards after level 100");
+                if (i == 31)
+                {
+                    bool anyElite = false;
+                    foreach (var w in lv.Waves) foreach (var sp in w.Spawns) if (sp.Elite != EliteMod.None) anyElite = true;
+                    if (!anyElite) errors.Add(at + "the first elite should appear on level 31");
+                }
+
                 // ---- difficulty ramps up ----
                 if (i > 1 && Balance.EnemyHp(i) < Balance.EnemyHp(i - 1)) errors.Add(at + "enemy health scaling goes down");
             }
+            Extras(errors);
             return errors;
+        }
+
+        // Everything that is not one of the 300 ordinary levels: majors, tiers, story, bonus gauntlets, daily and endless.
+        static void Extras(List<string> errors)
+        {
+            // Majors: 30 of them, all with different names.
+            var names = new HashSet<string>();
+            int majors = 0;
+            for (int i = 10; i <= Levels.Max; i += 10)
+            {
+                var b = Levels.Get(i).Boss;
+                majors++;
+                if (b != null && !names.Add(b.Name)) errors.Add("Major boss name repeated: " + b.Name);
+            }
+            if (majors != 30) errors.Add(majors + " major bosses (need 30)");
+
+            // Tiers: names, themes and an enemy mix that has something to spawn.
+            if (Tiers.Count != 30) errors.Add(Tiers.Count + " tiers (need 30)");
+            var ids = new HashSet<int>();
+            for (int t = 1; t <= Tiers.Count; t++)
+            {
+                var tier = Tiers.All[t - 1];
+                var seen = new HashSet<string>();
+                foreach (var n in tier.LevelNames) if (!seen.Add(n)) errors.Add("Tier " + t + " repeats the level name " + n);
+                float mix = 0f;
+                foreach (var m in tier.Mix) mix += m;
+                if (mix <= 0f) errors.Add("Tier " + t + " has an empty enemy mix");
+                if (tier.Weapons == null || tier.Weapons.Length == 0) errors.Add("Tier " + t + " has no floor weapons");
+
+                var beat = StoryBeats.ForTier(t);
+                if (beat == null) errors.Add("Tier " + t + " has no story beat");
+                else
+                {
+                    if (!ids.Add(beat.Id)) errors.Add("Story beat id " + beat.Id + " is used twice");
+                    if (beat.Panels.Count == 0) errors.Add("Story beat " + beat.Id + " has no panels");
+                }
+            }
+            foreach (int lv in new[] { 10, 20, 30, 150, 160, 200, 250, 290, 300 })
+            {
+                var beat = StoryBeats.BeforeBoss(lv);
+                if (beat == null) errors.Add("No pre-boss scene for level " + lv);
+                else if (!ids.Add(beat.Id)) errors.Add("Story beat id " + beat.Id + " is used twice");
+            }
+            if (StoryBeats.EndingAlternate == null || StoryBeats.AfterLevel(Levels.Max) == null) errors.Add("The endings are missing");
+
+            // Bonus gauntlets: one per tier, every enemy an elite, a boss at the end.
+            for (int t = 1; t <= Tiers.Count; t++)
+            {
+                var lv = Levels.Get(Levels.BonusId(t));
+                string at = "Bonus " + t + ": ";
+                if (lv.Boss == null) errors.Add(at + "no boss");
+                foreach (var w in lv.Waves)
+                    foreach (var sp in w.Spawns)
+                        if (sp.Elite == EliteMod.None) errors.Add(at + "a non-elite enemy in a gauntlet");
+            }
+
+            // Daily challenges for a fortnight of dates, and the endless arena.
+            for (int d = 0; d < 14; d++)
+            {
+                var lv = LevelFactory.MakeDaily(Levels.TodaySeed + d);
+                if (lv.Boss == null || lv.Waves.Length < 3 || lv.ForceMod == EliteMod.None) errors.Add("Daily challenge " + d + " is not valid");
+            }
+            var endless = Levels.Get(Levels.EndlessId);
+            if (endless.Boss != null || endless.Waves.Length != LevelFactory.EndlessWaves) errors.Add("The endless arena should have " + LevelFactory.EndlessWaves + " waves and no boss");
+            foreach (var w in endless.Waves) if (w.Spawns == null || w.Spawns.Length < 2) errors.Add("An endless wave has fewer than 2 enemies");
+
+            // Progression: skill ids are unique, the balance curves stay under their caps.
+            var skillIds = new HashSet<string>();
+            foreach (var sk in Progress.Skills) if (!skillIds.Add(sk.Id)) errors.Add("Skill id repeated: " + sk.Id);
+            if (Balance.HpCurve(Levels.Max) > Balance.HpCap + 0.001f || Balance.DamageCurve(Levels.Max) > Balance.DamageCap + 0.001f) errors.Add("Balance curves pass their caps");
+            if (Balance.Attackers(Levels.Max) > 4) errors.Add("More than 4 simultaneous attackers");
+
+            // The balance model (see BalanceSim): the difficulty curve has no spikes or dips.
+            foreach (var problem in BalanceSim.Check(BalanceSim.RunAll())) errors.Add("Balance: " + problem);
         }
 
         static void Need(List<string> errors, string at, BossDef b, BossMech m, EnemySpecial s, HashSet<EnemySpecial> have)
