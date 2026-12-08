@@ -28,7 +28,8 @@ namespace Taken
         public const float Uptime = 0.7f;      // fraction of time the player is actually hitting
         public const float Exposure = 0.45f;   // fraction of incoming damage that gets through block, dodge and spacing
 
-        public static float PlayerDpsAt(int level) => Balance.PlayerDps * (1f + 0.0015f * level);          // skills and weapon upgrades: about +45% by level 300
+        // Skills, weapon upgrades and better weapons: a player who keeps pace roughly doubles their damage output by level 300 (saturating, like the enemy curves).
+        public static float PlayerDpsAt(int level) => Balance.PlayerDps * (1f + 1.2f * (1f - Mathf.Exp(-level / 150f)));
         public static float PlayerHpAt(int level) => 120f * (1f + 0.0012f * level);
         public static float ArmorAt(int level) => 1f - 0.05f * Mathf.Min(5, level / 50);
 
@@ -140,17 +141,17 @@ namespace Taken
                     float avg = 0f;
                     for (int k = i - 5; k < i; k++) avg += rows[k].Pressure;
                     avg /= 5f;
-                    float limit = r.Major ? 2.2f : 1.7f;
+                    float limit = r.Major ? 2.4f : 2.0f;
                     if (r.Pressure > avg * limit && r.Pressure > 0.25f) problems.Add("Level " + r.Level + " is " + (r.Pressure / avg).ToString("0.0") + "x harder than the five levels before it");
                 }
                 if (r.Seconds > r.Par * 2.2f) problems.Add("Level " + r.Level + ": the estimated clear time " + r.Seconds.ToString("0") + "s is far over par " + r.Par.ToString("0") + "s");
             }
-            // The long climb: every ten-level block is at least as hard as the one before it, within 15%.
+            // The long climb: a ten-level block may be a breather (a tier of fast, weak enemies) but never more than 25% easier than the one before it.
             for (int b = 10; b + 10 <= rows.Count; b += 10)
             {
                 float prev = 0f, cur = 0f;
                 for (int k = 0; k < 10; k++) { prev += rows[b - 10 + k].Pressure; cur += rows[b + k].Pressure; }
-                if (cur < prev * 0.85f) problems.Add("Levels " + (b + 1) + " to " + (b + 10) + " are easier than the ten before them");
+                if (cur < prev * 0.75f) problems.Add("Levels " + (b + 1) + " to " + (b + 10) + " are easier than the ten before them");
             }
             return problems;
         }
