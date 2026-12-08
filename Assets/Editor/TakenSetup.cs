@@ -87,11 +87,13 @@ namespace Taken.Editor
 
         // Creates a URP pipeline asset through reflection so this script still compiles if the package is absent.
         // If anything about the URP API differs from what is expected, it logs the manual steps instead of failing.
+        // It also repairs an asset created earlier with no renderer ("Default Renderer is missing").
         static void TrySetupUrp()
         {
             try
             {
-                if (GraphicsSettings.defaultRenderPipeline != null) return;
+                var existing = GraphicsSettings.defaultRenderPipeline;
+                if (existing != null && HasRenderer(existing)) return;
 
                 var assetType = Type.GetType("UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset, Unity.RenderPipelines.Universal.Runtime");
                 if (assetType == null)
@@ -103,22 +105,55 @@ namespace Taken.Editor
                 Directory.CreateDirectory(SettingsDir);
 
                 ScriptableObject rendererData = null;
-                var createRenderer = assetType.GetMethod("CreateRendererAsset", BindingFlags.Public | BindingFlags.Static);
-                if (createRenderer != null)
+                try
                 {
-                    var ps = createRenderer.GetParameters();
-                    var args = new object[ps.Length];
-                    args[0] = SettingsDir + "/TakenURP_Renderer.asset";
-                    for (int i = 1; i < ps.Length; i++)
-                        args[i] = ps[i].HasDefaultValue ? ps[i].DefaultValue : (ps[i].ParameterType.IsEnum ? Enum.ToObject(ps[i].ParameterType, 1) : null);
-                    // Parameter 2 is the renderer type enum: 1 = Universal Renderer.
-                    if (ps.Length > 1 && ps[1].ParameterType.IsEnum) args[1] = Enum.ToObject(ps[1].ParameterType, 1);
-                    if (ps.Length > 2 && ps[2].ParameterType == typeof(bool)) args[2] = false; // path is not relative
-                    rendererData = createRenderer.Invoke(null, args) as ScriptableObject;
+                    var createRenderer = assetType.GetMethod("CreateRendererAsset", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                    if (createRenderer != null)
+                    {
+                        var ps = createRenderer.GetParameters();
+                        var args = new object[ps.Length];
+                        args[0] = SettingsDir + "/TakenURP_Renderer.asset";
+                        for (int i = 1; i < ps.Length; i++)
+                            args[i] = ps[i].HasDefaultValue ? ps[i].DefaultValue : (ps[i].ParameterType.IsEnum ? Enum.ToObject(ps[i].ParameterType, 1) : null);
+                        // Parameter 2 is the renderer type enum: 1 = Universal Renderer.
+                        if (ps.Length > 1 && ps[1].ParameterType.IsEnum) args[1] = Enum.ToObject(ps[1].ParameterType, 1);
+                        if (ps.Length > 2 && ps[2].ParameterType == typeof(bool)) args[2] = false; // path is not relative
+                        rendererData = createRenderer.Invoke(null, args) as ScriptableObject;
+                    }
+                }
+                catch (Exception e) { Debug.Log("[Taken] CreateRendererAsset failed (" + e.Message + "), creating the renderer directly."); }
+
+                // Fallback: make the Universal Renderer data asset ourselves.
+                if (rendererData == null)
+                {
+                    var rendererType = Type.GetType("UnityEngine.Rendering.Universal.UniversalRendererData, Unity.RenderPipelines.Universal.Runtime");
+                    if (rendererType == null) throw new InvalidOperationException("UniversalRendererData type not found");
+                    rendererData = ScriptableObject.CreateInstance(rendererType);
+                    AssetDatabase.CreateAsset(rendererData, AssetDatabase.GenerateUniqueAssetPath(SettingsDir + "/TakenURP_Renderer.asset"));
+                    AssetDatabase.SaveAssets();
+                }
+
+                RenderPipelineAsset pipeline = existing;
+                if (pipeline != null)
+                {
+                    // Repair: put the renderer into the existing asset's renderer list and make it the default.
+                    var so = new SerializedObject(pipeline);
+                    var list = so.FindProperty("m_RendererDataList");
+                    if (list == null) throw new InvalidOperationException("m_RendererDataList not found on the pipeline asset");
+                    list.arraySize = 1;
+                    list.GetArrayElementAtIndex(0).objectReferenceValue = rendererData;
+                    var idx = so.FindProperty("m_DefaultRendererIndex");
+                    if (idx != null) idx.intValue = 0;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(pipeline);
+                    AssetDatabase.SaveAssets();
+                    Debug.Log("[Taken] Repaired the renderer on " + AssetDatabase.GetAssetPath(pipeline));
+                    return;
                 }
 
                 var create = assetType.GetMethod("Create", BindingFlags.Public | BindingFlags.Static);
-                var pipeline = create?.Invoke(null, new object[] { rendererData }) as RenderPipelineAsset;
+                pipeline = create?.Invoke(null, new object[] { rendererData, null }) as RenderPipelineAsset
+                           ?? create?.Invoke(null, new object[] { rendererData }) as RenderPipelineAsset;
                 if (pipeline == null) throw new InvalidOperationException("UniversalRenderPipelineAsset.Create returned nothing");
 
                 AssetDatabase.CreateAsset(pipeline, UrpAssetPath);
@@ -138,6 +173,12 @@ namespace Taken.Editor
                                  "To use URP: Project window > Create > Rendering > URP Asset (with Universal Renderer), then assign it in " +
                                  "Project Settings > Graphics and every Quality level.");
             }
+        }
+
+        static bool HasRenderer(RenderPipelineAsset pipeline)
+        {
+            var list = new SerializedObject(pipeline).FindProperty("m_RendererDataList");
+            return list != null && list.arraySize > 0 && list.GetArrayElementAtIndex(0).objectReferenceValue != null;
         }
 
         // Materials and sprites are created at runtime with Shader.Find, so the shaders must be forced into the build.
